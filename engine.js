@@ -144,6 +144,7 @@ function classifyScenario(candles) {
   const n = closes.length;
   const ma20 = sma(closes, 20);
   const ma50 = sma(closes, 50);
+  const ma200 = sma(closes, 200);
   const { adx: adxArr, plusDI, minusDI } = adx(highs, lows, closes, 14);
   const rsiArr = rsi(closes, 14);
   const atrArr = atr(highs, lows, closes, 14);
@@ -166,9 +167,17 @@ function classifyScenario(candles) {
   const bbWidthAvg = avg(bb.width, 60) || bbWidthNow;
   const squeezeRatio = bbWidthAvg ? bbWidthNow / bbWidthAvg : 1;
 
-  const ma20Now = last(ma20), ma50Now = last(ma50);
+  const ma20Now = last(ma20), ma50Now = last(ma50), ma200Now = last(ma200);
   const ma20Prev = ma20[n - 6] || ma20Now;
   const maSlopePct = ma20Prev ? ((ma20Now - ma20Prev) / ma20Prev) * 100 : 0;
+
+  // Classic "is this a real, confirmed trend" check independent of the
+  // engine's own ADX-based read: price relative to the 50-day and 200-day
+  // moving averages. ma200 is null when there isn't yet 200 bars of history
+  // (e.g. a recently-IPO'd stock or a short backtest window) — callers should
+  // treat null as "not enough history to judge," not as "below the average."
+  const aboveMa50 = ma50Now != null ? price > ma50Now : null;
+  const aboveMa200 = ma200Now != null ? price > ma200Now : null;
 
   const obvNow = last(obvArr), obvPrev = obvArr[n - 11] || obvNow;
   const obvSlope = obvPrev ? (obvNow - obvPrev) / Math.abs(obvPrev || 1) : 0;
@@ -194,7 +203,8 @@ function classifyScenario(candles) {
 
   const metrics = {
     price, adx: adxNow, adxPrev5, rsi: rsiNow, volRatio, rangePct,
-    squeezeRatio, maSlopePct, obvSlope, priceChange20, ma20: ma20Now, ma50: ma50Now,
+    squeezeRatio, maSlopePct, obvSlope, priceChange20, ma20: ma20Now, ma50: ma50Now, ma200: ma200Now,
+    aboveMa50, aboveMa200,
     nearHigh, nearLow, brokeAbove, brokeBelow, high20, low20, priorRangePct,
   };
 

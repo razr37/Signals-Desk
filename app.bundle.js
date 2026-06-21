@@ -10,6 +10,7 @@
   const state = {
     mode: null,            // 'scan' | 'watchlist' | 'backtest'
     market: 'NASDAQ',
+    universeKey: 'broad', // which curated universe within the market (e.g. 'broad' | 'ai')
     watchlist: [],         // array of ticker strings
     apiKey: localStorage.getItem('sd_apikey') || '',
     keyVerification: null, // null | {status: 'checking'|'ok'|'fail', message?}
@@ -63,6 +64,15 @@
   function inferMarketForSymbol(symbol) {
     if (symbol.endsWith('.SI')) return 'SGX';
     return 'NASDAQ';
+  }
+
+  // Resolves the currently selected curated universe object, falling back to
+  // the market's first available universe if state.universeKey doesn't exist
+  // on this market (e.g. right after switching from a market that had an
+  // "ai" theme to one that doesn't share that exact key).
+  function getCurrentUniverse() {
+    const market = MARKET_UNIVERSES[state.market];
+    return market.universes[state.universeKey] || Object.values(market.universes)[0];
   }
 
   // ---------------------------------------------------------------------
@@ -183,11 +193,11 @@
     if (state.mode === 'scan') {
       const detail = el('div', { class: 'setup-detail' });
       detail.appendChild(el('label', { class: 'field-label' }, 'Market'));
-      const chips = el('div', { class: 'market-chips' });
+      const chips = el('div', { class: 'market-chips market-chips--market' });
       Object.entries(MARKET_UNIVERSES).forEach(([key, m]) => {
         chips.appendChild(el('div', {
           class: 'chip' + (state.market === key ? ' active' : ''),
-          onclick: () => { state.market = key; render(); },
+          onclick: () => { state.market = key; state.universeKey = Object.keys(MARKET_UNIVERSES[key].universes)[0]; render(); },
         }, [
           m.label,
           m.isDemoOnly ? el('span', { class: 'demo-only-badge' }, 'DEMO') : null,
@@ -198,6 +208,23 @@
         detail.appendChild(el('p', { class: 'api-key-note', style: 'margin-top:10px;' },
           MARKET_UNIVERSES[state.market].demoOnlyReason));
       }
+
+      detail.appendChild(el('label', { class: 'field-label', style: 'margin-top:16px;' }, 'Universe (hand-picked list to scan within)'));
+      const universeChips = el('div', { class: 'market-chips market-chips--universe' });
+      Object.entries(MARKET_UNIVERSES[state.market].universes).forEach(([uKey, u]) => {
+        universeChips.appendChild(el('div', {
+          class: 'chip' + (state.universeKey === uKey ? ' active' : ''),
+          onclick: () => { state.universeKey = uKey; render(); },
+        }, u.label));
+      });
+      detail.appendChild(universeChips);
+      detail.appendChild(el('p', { class: 'api-key-note', style: 'margin-top:8px;' }, [
+        getCurrentUniverse().description,
+        ' Want a fully custom list instead? Use ',
+        el('strong', {}, '"Track my own counters"'),
+        ' (Option 2) to type in any tickers you like.',
+      ]));
+
       const topNRow = el('div', { class: 'settings-row' }, [
         el('div', { class: 'settings-field' }, [
           el('label', {}, 'Show top'),
@@ -389,7 +416,7 @@
         || (state.mode === 'watchlist' && state.watchlist.length > 0)
         || (state.mode === 'backtest' && state.backtestTickers.length > 0);
       footer.appendChild(el('div'));
-      const buttonLabel = state.mode === 'scan' ? `Scan ${MARKET_UNIVERSES[state.market].label} now`
+      const buttonLabel = state.mode === 'scan' ? `Scan ${getCurrentUniverse().label} (${MARKET_UNIVERSES[state.market].label}) now`
         : state.mode === 'backtest' ? `Run ${state.backtestDays}-day backtest`
         : 'Check my counters';
       footer.appendChild(el('button', {
@@ -485,8 +512,17 @@
     state.results = [];
     render();
 
+    const activeUniverse = getCurrentUniverse();
+    // Snapshot what's actually being scanned right now — the header should
+    // describe THIS run, not whatever the dropdowns happen to show later if
+    // the user changes them before/while results are still on screen.
+    state.lastRunUniverseLabel = activeUniverse.label;
+    state.lastRunMarketLabel = MARKET_UNIVERSES[state.market].label;
+    state.lastRunUniverseSize = activeUniverse.tickers.length;
+    state.lastRunTopN = state.topN;
+
     const symbols = state.mode === 'scan'
-      ? MARKET_UNIVERSES[state.market].tickers
+      ? activeUniverse.tickers
       : state.watchlist;
 
     const hasKey = !!state.apiKey;
@@ -507,8 +543,8 @@
       const useLive = hasKey && !market.isDemoOnly;
       try {
         benchmarkCandlesByMarket[marketKey] = useLive
-          ? await TwelveData.getDailyCandles(benchmark.symbol, state.apiKey, 150)
-          : genDemoBenchmarkCandles(benchmark.symbol, 130);
+          ? await TwelveData.getDailyCandles(benchmark.symbol, state.apiKey, 300)
+          : genDemoBenchmarkCandles(benchmark.symbol, 230);
       } catch (err) {
         benchmarkCandlesByMarket[marketKey] = null; // market context simply unavailable for this run
       }
@@ -527,9 +563,9 @@
 
         let candles;
         if (useLive) {
-          candles = await TwelveData.getDailyCandles(symbol, state.apiKey, 150);
+          candles = await TwelveData.getDailyCandles(symbol, state.apiKey, 300);
         } else {
-          candles = genDemoCandles(symbol, 130).candles;
+          candles = genDemoCandles(symbol, 230).candles;
         }
         const evalResult = DecisionEngine.evaluateTicker(symbol, candles, DECISION_TREE);
         evalResult.lastClose = candles[candles.length - 1].c;
@@ -603,14 +639,14 @@
 
     if (r.valuation && !r.valuation.error && r.valuation.pe != null) {
       const v = r.valuation;
-      let tag = 'N/A', label = 'Valuation: insufficient peer data to compare';
-      if (v.peerMedianPE) {
-        const ratio = v.pe / v.peerMedianPE;
-        if (ratio < 0.85) { tag = 'CHEAP'; label = `P/E ${v.pe.toFixed(1)} \u2014 below sector median (${v.peerMedianPE.toFixed(1)})`; }
-        else if (ratio > 1.15) { tag = 'RICH'; label = `P/E ${v.pe.toFixed(1)} \u2014 above sector median (${v.peerMedianPE.toFixed(1)})`; }
-        else { tag = 'INLINE'; label = `P/E ${v.pe.toFixed(1)} \u2014 roughly in line with sector median (${v.peerMedianPE.toFixed(1)})`; }
+      let tag = 'N/A', label = 'Valuation: insufficient data to compare';
+      if (v.forwardPe) {
+        const ratio = v.pe / v.forwardPe;
+        if (ratio < 0.85) { tag = 'CHEAP'; label = `Trailing P/E ${v.pe.toFixed(1)} \u2014 below its own forward P/E (${v.forwardPe.toFixed(1)}), suggesting expected earnings growth`; }
+        else if (ratio > 1.15) { tag = 'RICH'; label = `Trailing P/E ${v.pe.toFixed(1)} \u2014 above its own forward P/E (${v.forwardPe.toFixed(1)}), suggesting expected earnings decline`; }
+        else { tag = 'INLINE'; label = `Trailing P/E ${v.pe.toFixed(1)} \u2014 roughly in line with its own forward P/E (${v.forwardPe.toFixed(1)})`; }
       } else {
-        label = `P/E ${v.pe.toFixed(1)} \u2014 no peer median available to compare`;
+        label = `Trailing P/E ${v.pe.toFixed(1)} \u2014 no forward P/E available to compare`;
       }
       const tagClass = tag === 'CHEAP' ? 'good' : tag === 'RICH' ? 'flag' : 'neutral';
       rows.push(el('div', { class: 'context-row' }, [
@@ -620,7 +656,7 @@
       if (!v.ownHistoryAvailable) {
         rows.push(el('div', { class: 'context-row dim' }, [
           el('span', { class: 'context-tag neutral' }, 'NOTE'),
-          el('span', { class: 'context-text' }, 'Comparison vs this stock\u2019s own historical P/E needs a paid data plan \u2014 showing sector-relative only.'),
+          el('span', { class: 'context-text' }, 'Comparison vs this stock\u2019s own multi-year historical P/E average or sector peers needs a paid data plan \u2014 showing trailing-vs-forward for this stock only.'),
         ]));
       }
     } else if (r.valuation && r.valuation.error) {
@@ -628,6 +664,27 @@
         el('span', { class: 'context-tag neutral' }, 'N/A'),
         el('span', { class: 'context-text' }, 'Valuation data unavailable for this ticker (may need a higher data plan).'),
       ]));
+    }
+
+    if (r.metrics && (r.metrics.aboveMa50 != null || r.metrics.aboveMa200 != null)) {
+      const m = r.metrics;
+      const parts = [];
+      if (m.aboveMa50 != null) parts.push(`${m.aboveMa50 ? 'above' : 'below'} its 50-day average`);
+      if (m.aboveMa200 != null) parts.push(`${m.aboveMa200 ? 'above' : 'below'} its 200-day average`);
+      const bothBullish = m.aboveMa50 === true && m.aboveMa200 === true;
+      const bothBearish = m.aboveMa50 === false && m.aboveMa200 === false;
+      const tag = bothBullish ? 'good' : bothBearish ? 'flag' : 'neutral';
+      const tagLabel = bothBullish ? 'TREND CONFIRMS' : bothBearish ? 'TREND CONFIRMS' : 'TREND MIXED';
+      rows.push(el('div', { class: 'context-row' }, [
+        el('span', { class: `context-tag ${tag}` }, tagLabel),
+        el('span', { class: 'context-text' }, `Price is ${parts.join(' and ')} \u2014 ${bothBullish ? 'a classic bullish trend-confirmation signal' : bothBearish ? 'a classic bearish trend-confirmation signal' : 'a mixed read, worth a closer look before treating this as confirmed'}.`),
+      ]));
+      if (m.aboveMa200 == null) {
+        rows.push(el('div', { class: 'context-row dim' }, [
+          el('span', { class: 'context-tag neutral' }, 'NOTE'),
+          el('span', { class: 'context-text' }, '200-day average needs ~200 trading days of history \u2014 not yet available for this run.'),
+        ]));
+      }
     }
 
     if (rows.length === 0) return null;
@@ -672,7 +729,7 @@
       el('div', { class: 'confidence-track' }, [
         el('div', { class: `confidence-fill ${r.verdict}`, style: `width:${r.confidence}%` }),
       ]),
-      el('span', { class: 'confidence-label' }, `${Math.round(r.confidence)}% conviction`),
+      el('span', { class: 'confidence-label' }, `${Math.round(r.confidence)}% rule-match`),
     ]);
     card.appendChild(confRow);
 
@@ -763,7 +820,7 @@
 
     const header = el('div', { class: 'dash-header' }, [
       el('h2', {}, state.mode === 'scan'
-        ? `Top ${state.topN} signals \u2014 ${MARKET_UNIVERSES[state.market].label}`
+        ? `Top ${state.lastRunTopN} of ${state.lastRunUniverseSize} \u2014 ${state.lastRunUniverseLabel} (${state.lastRunMarketLabel})`
         : 'Your counters'),
       state.lastRunAt ? el('span', { class: 'meta' }, 'Updated ' + fmtTime(state.lastRunAt)) : null,
     ]);
@@ -793,8 +850,9 @@
 
     wrap.appendChild(el('div', { class: 'footer-note' },
       'Signal Desk applies a transparent, rule-based reading of the supplied trading decision tree to recent price/volume data. ' +
-      'It is a decision-support sketch, not investment advice \u2014 verify with the detailed rationale and your own judgment before acting, ' +
-      'and remember free-tier data may be delayed.'));
+      'The % shown is how strongly the data matches the tree\u2019s rules for that call \u2014 it is not a probability that the price will actually move that way. ' +
+      'Treat ENTER as a candidate to confirm (e.g. against 50/200-day trend, sector strength, earnings) before acting, and EXIT as a prompt to review your position rather than an automatic instruction to sell. ' +
+      'This is a decision-support sketch, not investment advice, and free-tier data may be delayed.'));
 
     return wrap;
   }
@@ -802,7 +860,7 @@
   function renderSetupSummaryCard() {
     const summary = el('div', { class: 'status-banner info' }, [
       state.mode === 'scan'
-        ? `Scanning ${MARKET_UNIVERSES[state.market].label} \u00b7 showing top ${state.topN}`
+        ? `Scanning ${getCurrentUniverse().label} \u00b7 ${MARKET_UNIVERSES[state.market].label} \u00b7 showing top ${state.topN} of ${getCurrentUniverse().tickers.length}`
         : `Tracking: ${state.watchlist.join(', ')}`,
     ]);
     return summary;

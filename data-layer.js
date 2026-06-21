@@ -10,34 +10,83 @@
 // user upgrades to a paid Twelve Data tier.
 // ============================================================================
 
+// ============================================================================
+// DATA LAYER — market universes, Twelve Data client, and a demo-data fallback.
+//
+// Provider history: this app originally used Finnhub, whose free tier later
+// restricted historical candles entirely. Verified via live testing (June
+// 2026) that Twelve Data's free Basic plan provides real daily OHLCV candles
+// AND fundamentals/statistics for US-listed stocks — but is US/forex/crypto
+// only; non-US exchanges (including SGX) return 404 on the free tier. SGX
+// markets are therefore demo-only until a free SGX data source exists or the
+// user upgrades to a paid Twelve Data tier.
+//
+// Universe honesty note: Twelve Data's free tier has no screener/ranking
+// endpoint (no "top N by market cap" query exists at any price on this
+// provider). Every list below is therefore a hand-curated editorial sample,
+// NOT a computed ranking of the real exchange — which has ~2,200-2,400
+// listed companies for NYSE and ~3,450 for Nasdaq. Every label and UI string
+// referencing these lists says "Curated" for exactly this reason: scanning
+// 20 names and calling the result "Top 5 — NYSE" would wrongly imply ranking
+// against the whole exchange, when it's actually ranking within a small
+// hand-picked sample.
+// ============================================================================
+
 const MARKET_UNIVERSES = {
   NASDAQ: {
     label: 'Nasdaq',
     exchangeSuffix: '',
     isDemoOnly: false,
-    tickers: ['NVDA','AAPL','GOOGL','MSFT','AMZN','AVGO','META','TSLA','NFLX','COST',
-              'AMD','MU','CSCO','LRCX','AMAT','ADBE','QCOM','PEP','INTC','TXN'],
-    // Direct index data (e.g. ^NDX) isn't on the free tier of most providers,
-    // so we use a liquid index-tracking ETF as a market-context proxy —
-    // same time-series endpoint, no special licensing needed.
     benchmark: { symbol: 'QQQ', label: 'Nasdaq-100 (QQQ)' },
+    universes: {
+      broad: {
+        label: 'Curated Large-Cap',
+        description: 'A hand-picked sample of 20 well-known, liquid Nasdaq large-caps across sectors — not a ranking of the ~3,450 stocks actually listed on Nasdaq.',
+        tickers: ['NVDA','AAPL','GOOGL','MSFT','AMZN','AVGO','META','TSLA','NFLX','COST',
+                  'AMD','MU','CSCO','LRCX','AMAT','ADBE','QCOM','PEP','INTC','TXN'],
+      },
+      ai: {
+        label: 'Curated AI & Semiconductors',
+        description: 'A hand-picked sample of 20 Nasdaq-listed companies commonly associated with AI infrastructure, chips, and AI-driven software — an editorial theme list, not a computed AI classifier.',
+        tickers: ['NVDA','AMD','AVGO','MU','LRCX','AMAT','ASML','QCOM','MRVL','ARM',
+                  'PLTR','MSFT','GOOGL','META','ADBE','CRWD','PANW','SNPS','CDNS','ON'],
+      },
+    },
   },
   NYSE: {
     label: 'NYSE',
     exchangeSuffix: '',
     isDemoOnly: false,
-    tickers: ['BRK.B','JPM','V','WMT','UNH','JNJ','PG','HD','MA','XOM',
-              'BAC','KO','ORCL','CVX','ABBV','CRM','MRK','GE','WFC','DIS'],
     benchmark: { symbol: 'DIA', label: 'Dow Jones (DIA)' },
+    universes: {
+      broad: {
+        label: 'Curated Large-Cap',
+        description: 'A hand-picked sample of 20 well-known, liquid NYSE large-caps across sectors — not a ranking of the ~2,200-2,400 stocks actually listed on the NYSE.',
+        tickers: ['BRK.B','JPM','V','WMT','UNH','JNJ','PG','HD','MA','XOM',
+                  'BAC','KO','ORCL','CVX','ABBV','CRM','MRK','GE','WFC','DIS'],
+      },
+      ai: {
+        label: 'Curated AI Infrastructure',
+        description: 'A hand-picked sample of 20 NYSE-listed companies tied to AI-adjacent infrastructure (power, data centers, networking, industrial supply chain) — an editorial theme list, not a computed AI classifier.',
+        tickers: ['ORCL','CRM','IBM','ANET','DELL','VRT','ETN','GEV','VST','NRG',
+                  'PWR','JCI','HON','GE','CAT','PH','ROK','TT','SYM','MTZ'],
+      },
+    },
   },
   SGX: {
     label: 'SGX (Singapore)',
     exchangeSuffix: '.SI',
     isDemoOnly: true, // no free historical-data source exists for SGX as of June 2026
     demoOnlyReason: 'No free data source currently provides historical SGX prices \u2014 every provider we\u2019ve checked (including this app\u2019s data source) gates Singapore Exchange data behind a paid plan. This market always runs on simulated demo data for now.',
-    tickers: ['D05.SI','O39.SI','U11.SI','C6L.SI','Z74.SI','C38U.SI','A17U.SI','S68.SI',
-              'BN4.SI','U96.SI','C09.SI','Y92.SI','G13.SI','F34.SI','S58.SI','V03.SI'],
     benchmark: { symbol: 'ES3.SI', label: 'Straits Times Index (ES3.SI)' },
+    universes: {
+      broad: {
+        label: 'Curated Large-Cap',
+        description: 'A hand-picked sample of 16 well-known SGX-listed names \u2014 not a ranking of the full exchange. Always runs on demo data (see note above).',
+        tickers: ['D05.SI','O39.SI','U11.SI','C6L.SI','Z74.SI','C38U.SI','A17U.SI','S68.SI',
+                  'BN4.SI','U96.SI','C09.SI','Y92.SI','G13.SI','F34.SI','S58.SI','V03.SI'],
+      },
+    },
   },
 };
 

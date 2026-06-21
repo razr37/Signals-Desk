@@ -292,6 +292,40 @@ test('Stability sweep: 40 random seeds across all generator types never crash an
 });
 
 // ===========================================================================
+console.log('\n--- Moving-average trend confirmation (50d/200d) ---');
+
+test('Short history (under 200 bars) leaves ma200/aboveMa200 as null rather than a misleading value', () => {
+  const rng = mulberry32(200);
+  const candles = genTrend(90, 100, 0.01, 0.015, 1_000_000, rng); // well under 200 bars
+  const r = evaluateTicker('SHORTHIST', candles, tree);
+  assert(r.metrics.ma200 === null, `expected ma200 to be null with only 90 bars of history, got ${r.metrics.ma200}`);
+  assert(r.metrics.aboveMa200 === null, `expected aboveMa200 to be null when ma200 itself is null, got ${r.metrics.aboveMa200}`);
+});
+
+test('aboveMa50 is a real boolean (not null) once 50+ bars of history exist', () => {
+  const rng = mulberry32(201);
+  const candles = genTrend(90, 100, 0.01, 0.015, 1_000_000, rng);
+  const r = evaluateTicker('MA50CHK', candles, tree);
+  assert(typeof r.metrics.aboveMa50 === 'boolean', `expected aboveMa50 to be a boolean with 90 bars, got ${r.metrics.aboveMa50}`);
+});
+
+test('A sustained uptrend with 220+ bars of history sets aboveMa50 and aboveMa200 to true', () => {
+  const rng = mulberry32(202);
+  const candles = genTrend(230, 50, 0.01, 0.015, 1_000_000, rng);
+  const r = evaluateTicker('LONGUP', candles, tree);
+  assert(r.metrics.ma200 !== null, 'expected ma200 to be computed with 230 bars of history');
+  assert(r.metrics.aboveMa50 === true, `expected a sustained uptrend to be above its 50-day MA, got ${r.metrics.aboveMa50}`);
+  assert(r.metrics.aboveMa200 === true, `expected a sustained uptrend to be above its 200-day MA, got ${r.metrics.aboveMa200}`);
+});
+
+test('A sustained downtrend with 220+ bars of history sets aboveMa50 and aboveMa200 to false', () => {
+  const rng = mulberry32(203);
+  const candles = genTrend(230, 300, -0.01, 0.015, 1_000_000, rng);
+  const r = evaluateTicker('LONGDOWN', candles, tree);
+  assert(r.metrics.aboveMa50 === false, `expected a sustained downtrend to be below its 50-day MA, got ${r.metrics.aboveMa50}`);
+  assert(r.metrics.aboveMa200 === false, `expected a sustained downtrend to be below its 200-day MA, got ${r.metrics.aboveMa200}`);
+});
+
 console.log(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
 

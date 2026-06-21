@@ -8,23 +8,54 @@ tree against history to see whether it would have made money.
 
 1. Double-click **`index.html`** — it opens in your default browser. No install, no server.
 2. Choose a mode:
-   - **Scan a market** — pick SGX / Nasdaq / NYSE, get the top 3/5/10 calls for that day.
+   - **Scan a market** — pick a market (SGX / Nasdaq / NYSE) and a curated universe within
+     it (see below), get the top 3/5/10 calls from that list for that day.
    - **Track my own counters** — type in tickers (e.g. `AAPL`, `D05.SI`, `TSLA`).
    - **Backtest the model** — pick tickers and a lookback window (90/180/365 days), see the
      $-and-% result of following the tree's calls historically.
 3. (Optional but recommended) Get a free Twelve Data API key so calls are based on real
    prices instead of simulated demo data — see below.
 4. Click the run button. Scan/watchlist results show:
-   - An **ENTER / EXIT / WATCH** badge with a conviction percentage
+   - An **ENTER / EXIT / WATCH** badge with a rule-match strength percentage (how strongly
+     the data matches the tree's rules for that call — not a probability the price will
+     actually move that way)
    - The exact path taken through your decision tree
    - A one-line plain-English reason
    - **Context row** — whether the day's move tracked the broader market or looks
-     stock-specific, plus a valuation read (P/E vs. the stock's own forward P/E)
+     stock-specific; a valuation read (trailing vs. forward P/E for that stock); and
+     whether price is above/below its own 50-day and 200-day moving averages (a classic
+     trend-confirmation check)
    - An expandable **detailed rationale** — the full tool groups from your JSON tree, plus
      the underlying indicator readings
 
    Backtest results show, per ticker: starting → ending balance, total return %, win rate,
    a buy-and-hold comparison, and an expandable trade-by-trade log.
+
+## What "Top 5 — Curated Large-Cap (NYSE)" actually means
+
+Important to understand before trusting any scan result: **the app does not rank the
+entire exchange.** The NYSE has roughly 2,200–2,400 listed companies and Nasdaq has
+roughly 3,450 — this app checks a small, hand-picked sample (20 tickers) per universe,
+not the full list. "Top 5" means "the best 5 *within that 20-ticker sample*," not "the
+best 5 out of the whole exchange."
+
+Every universe label says **"Curated"** for exactly this reason, and the dashboard header
+always shows the sample size (e.g. "Top 5 of 20"). Two curated samples are offered per
+US market:
+- **Curated Large-Cap** — well-known, liquid names across sectors
+- **Curated AI & Semiconductors** (Nasdaq) / **Curated AI Infrastructure** (NYSE) — names
+  commonly associated with that theme. This is an editorial judgment call, not a computed
+  classifier — there's no data field anywhere that objectively says "this company is an AI
+  company."
+
+We looked into ranking by real market cap instead of hand-picking, but Twelve Data's free
+tier has no screener/ranking endpoint at any price — the only way to do it would be
+fetching each candidate's market cap individually (~60-80 API calls just to assemble one
+ranked list, which would take ~10 minutes on the free tier's 8-requests/minute limit
+before a single ticker gets scanned). We chose honest hand-curated labeling over that cost.
+
+Want a list that's neither of these curated samples? Use **"Track my own counters"**
+(Option 2) — that mode has no fixed list at all; you type in any tickers you want.
 
 ## Getting a free data key (about a minute)
 
@@ -114,19 +145,23 @@ no build command needed.
   Node-testable version, `.bundle.js` is the browser-loaded copy).
 - `backtest_engine.js` / `backtest_engine.bundle.js` — the day-by-day historical replay
   engine used by Backtest mode.
-- `data-layer.js` — market ticker lists, the Twelve Data client (candles, quotes,
-  statistics/valuation), demo-only market flags, and the demo-data generator.
+- `data-layer.js` — market definitions, each with multiple named curated universes
+  (ticker lists), the Twelve Data client (candles, quotes, statistics/valuation),
+  demo-only market flags, and the demo-data generator.
 - `app.bundle.js` — the UI for all three modes.
 
 ## Running the test suite
 
-The engine, data layer, backtest engine, and UI are covered by 86 automated tests:
-- 17 engine unit tests (indicator math, scenario classification, edge cases)
-- 17 data-layer unit tests (market-relative move, valuation, demo-only market flags)
+The engine, data layer, backtest engine, and UI are covered by 101 automated tests:
+- 21 engine unit tests (indicator math, scenario classification, edge cases, 50-day/200-day
+  moving average trend confirmation)
+- 19 data-layer unit tests (market-relative move, valuation, demo-only market flags,
+  curated-universe structure and labeling)
 - 10 backtest engine unit tests (no-lookahead guarantee, trade state machine, P&L math)
-- 42 integration tests that load the real `index.html` in a simulated browser and drive
+- 51 integration tests that load the real `index.html` in a simulated browser and drive
   clicks/typing through all three modes, key onboarding, the welcome modal, Top N
-  selection, and SGX demo-forcing
+  selection, SGX demo-forcing, the curated universe picker, and the valuation/trend
+  confirmation UI
 
 All passing, run via:
 
@@ -150,9 +185,9 @@ installed to run.)
   backtest will take longer (the app throttles automatically to stay under the limit).
 - **Valuation is a single-symbol read** (trailing vs. forward P/E for that stock), not a
   sector-peer comparison — Twelve Data's free tier doesn't expose a peer-list endpoint.
-- **Scan universes** (the Nasdaq/NYSE/SGX ticker lists in `data-layer.js`) are a
-  reasonable large-cap starting set, not the live, official index membership — edit the
-  `MARKET_UNIVERSES` object in `data-layer.js` if you want a different list.
+- **Curated universes are hand-picked, not computed.** See "What 'Top 5' actually means"
+  above — edit the `universes` object inside each market in `data-layer.js`'s
+  `MARKET_UNIVERSES` if you want different tickers or to add a new named theme.
 - **Backtest is single-position, long-only, per-ticker independent** — no pyramiding,
   no shorting, no portfolio-level capital sharing across tickers.
 - **Mobile**: this runs fine in a phone browser today (open `index.html` from a file host

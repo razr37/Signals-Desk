@@ -86,7 +86,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     const modeCards = document.querySelectorAll('.mode-card');
     modeCards[0].dispatchEvent(new (document.defaultView.Event)('click', { bubbles: true }));
     await tick();
-    const chips = document.querySelectorAll('.chip');
+    const chips = document.querySelectorAll('.market-chips--market .chip');
     assert(chips.length === 3, `expected 3 market chips (SGX/Nasdaq/NYSE), got ${chips.length}`);
     const primaryBtn = document.querySelector('.btn-primary');
     assert(primaryBtn, 'expected a primary scan button to appear');
@@ -264,7 +264,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(contextSections.length === 1, `expected 1 context section, got ${contextSections.length}`);
     const tags = [...contextSections[0].querySelectorAll('.context-tag')].map((t) => t.textContent.trim());
     assert(tags.length >= 1, 'expected at least one context tag (market-relative or valuation)');
-    const validTags = ['MARKET-WIDE', 'STOCK-SPECIFIC', 'CHEAP', 'RICH', 'INLINE', 'N/A', 'NOTE'];
+    const validTags = ['MARKET-WIDE', 'STOCK-SPECIFIC', 'CHEAP', 'RICH', 'INLINE', 'N/A', 'NOTE', 'TREND CONFIRMS', 'TREND MIXED'];
     tags.forEach((t) => assert(validTags.includes(t), `unexpected context tag value: ${t}`));
   });
 
@@ -501,7 +501,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     const { document } = await loadApp();
     click(document.querySelectorAll('.mode-card')[0]);
     await tick();
-    const chips = [...document.querySelectorAll('.chip')];
+    const chips = [...document.querySelectorAll('.market-chips--market .chip')];
     const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
     assert(sgxChip, 'expected an SGX chip in the market picker');
     assert(sgxChip.querySelector('.demo-only-badge'), 'expected a DEMO badge on the SGX chip');
@@ -511,7 +511,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     const { document } = await loadApp();
     click(document.querySelectorAll('.mode-card')[0]);
     await tick();
-    const chips = [...document.querySelectorAll('.chip')];
+    const chips = [...document.querySelectorAll('.market-chips--market .chip')];
     const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
     click(sgxChip);
     await tick();
@@ -528,7 +528,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     };
     click(document.querySelectorAll('.mode-card')[0]);
     await tick();
-    const chips = [...document.querySelectorAll('.chip')];
+    const chips = [...document.querySelectorAll('.market-chips--market .chip')];
     const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
     click(sgxChip);
     await tick();
@@ -695,6 +695,137 @@ async function loadApp({ mockFetchFail = false } = {}) {
     await tick();
     assert(document.querySelector('.setup-card'), 'expected to return to the setup screen');
     assert(!document.querySelector('.signal-card'), 'expected backtest result cards to be cleared');
+  });
+
+  console.log('\n--- Universe picker (curated lists, not full-exchange ranking) ---');
+
+  await test_async('Universe picker shows multiple curated options for Nasdaq, all labeled "Curated"', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const universeChips = [...document.querySelectorAll('.market-chips--universe .chip')];
+    assert(universeChips.length >= 2, `expected at least 2 universe options for Nasdaq, got ${universeChips.length}`);
+    universeChips.forEach((c) => assert(/curated/i.test(c.textContent), `expected universe chip to say "Curated", got "${c.textContent}"`));
+  });
+
+  await test_async('Selecting a different universe changes the description text shown', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const firstDesc = document.querySelector('.setup-detail').textContent;
+    const universeChips = [...document.querySelectorAll('.market-chips--universe .chip')];
+    const otherChip = universeChips.find((c) => !c.classList.contains('active'));
+    assert(otherChip, 'expected a non-active universe chip to switch to');
+    click(otherChip);
+    await tick();
+    const secondDesc = document.querySelector('.setup-detail').textContent;
+    assert(firstDesc !== secondDesc, 'expected switching universes to change the displayed description');
+  });
+
+  await test_async('Dashboard header explicitly says "Curated" and never implies a full-exchange ranking', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const header = document.querySelector('.dash-header h2').textContent;
+    assert(/curated/i.test(header), `expected dashboard header to say "Curated", got "${header}"`);
+    assert(/of \d+/.test(header), `expected header to show "of N" (universe size), got "${header}"`);
+  });
+
+  await test_async('Switching markets resets the universe selection to a valid option for the new market', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const marketChips = [...document.querySelectorAll('.market-chips--market .chip')];
+    const sgxChip = marketChips.find((c) => /SGX/i.test(c.textContent));
+    click(sgxChip);
+    await tick();
+    // SGX only has one universe; confirm no crash and a valid chip is active
+    const universeChips = [...document.querySelectorAll('.market-chips--universe .chip')];
+    assert(universeChips.length >= 1, 'expected at least one universe option for SGX');
+    assert(universeChips.some((c) => c.classList.contains('active')), 'expected one universe chip to be active after switching markets');
+  });
+
+  await test_async('Dashboard header reflects the universe/topN actually used for the run, not a dropdown changed afterward', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const select = document.querySelector('select');
+    select.value = '3';
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const headerAfterRun = document.querySelector('.dash-header h2').textContent;
+    assert(/Top 3/.test(headerAfterRun), `expected header to reflect Top 3 from the actual run, got "${headerAfterRun}"`);
+  });
+
+  console.log('\n--- Valuation field-name fix & moving-average trend confirmation ---');
+
+  await test_async('Demo scan shows real valuation tags (CHEAP/RICH/INLINE), not always N/A (regression test for the peerMedianPE/forwardPe field-name mismatch)', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    // Multiple symbols to ensure at least one lands on a real (non-error) valuation tag,
+    // since genDemoValuation distributes cheap/inline/rich across symbols by hash.
+    const input = document.querySelector('.ticker-input');
+    ['AAPL', 'MSFT', 'TSLA', 'NVDA', 'AMZN'].forEach((sym) => {
+      input.value = sym;
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    const valuationTags = [...document.querySelectorAll('.context-tag')].map((t) => t.textContent.trim())
+      .filter((t) => ['CHEAP', 'RICH', 'INLINE'].includes(t));
+    assert(valuationTags.length > 0, 'expected at least one CHEAP/RICH/INLINE valuation tag across 5 demo tickers \u2014 if this fails, the field-name bug has regressed');
+  });
+
+  await test_async('Trend-confirmation row (50-day/200-day MA) appears on result cards', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const tags = [...document.querySelectorAll('.context-tag')].map((t) => t.textContent.trim());
+    assert(tags.some((t) => t === 'TREND CONFIRMS' || t === 'TREND MIXED'), `expected a trend-confirmation tag among: ${tags.join(', ')}`);
+    const contextText = document.querySelector('.sc-context').textContent;
+    assert(/50-day average/.test(contextText), 'expected the 50-day average to be mentioned in the trend-confirmation row');
+  });
+
+  await test_async('Confidence label says "rule-match" not "conviction", to avoid implying a probability of the price outcome', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const label = document.querySelector('.confidence-label').textContent;
+    assert(/rule-match/i.test(label), `expected confidence label to say "rule-match", got "${label}"`);
+    assert(!/conviction/i.test(label), `expected confidence label to NOT say "conviction" anymore, got "${label}"`);
+  });
+
+  await test_async('Footer note explains the percentage is rule-match strength, not a probability, and that EXIT warrants review rather than automatic selling', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const footerText = document.querySelector('.footer-note').textContent;
+    assert(/not a probability/i.test(footerText), 'expected the footer note to explicitly say the percentage is not a probability');
+    assert(/review/i.test(footerText) || /confirm/i.test(footerText), 'expected the footer note to suggest confirmation/review rather than automatic action');
   });
 
   console.log(`\n${passed} passed, ${failed} failed\n`);

@@ -147,5 +147,24 @@ test('TwelveData client exposes the expected methods', () => {
   assert(typeof TwelveData.getStatistics === 'function', 'expected getStatistics method');
 });
 
+test('Every market defines at least one named universe with tickers, a label, and a description', () => {
+  for (const [key, market] of Object.entries(MARKET_UNIVERSES)) {
+    assert(market.universes && Object.keys(market.universes).length > 0, `expected ${key} to define at least one universe`);
+    for (const [uKey, u] of Object.entries(market.universes)) {
+      assert(Array.isArray(u.tickers) && u.tickers.length > 0, `expected ${key}.${uKey} to have a non-empty tickers array`);
+      assert(typeof u.label === 'string' && u.label.length > 0, `expected ${key}.${uKey} to have a label`);
+      assert(typeof u.description === 'string' && u.description.length > 20, `expected ${key}.${uKey} to have a substantive description`);
+    }
+  }
+});
+
+test('Every universe label says "Curated" so it is never mistaken for a full-exchange ranking', () => {
+  for (const [key, market] of Object.entries(MARKET_UNIVERSES)) {
+    for (const [uKey, u] of Object.entries(market.universes)) {
+      assert(/curated/i.test(u.label), `expected ${key}.${uKey}'s label to say "Curated", got "${u.label}"`);
+    }
+  }
+});
+
 console.log(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
