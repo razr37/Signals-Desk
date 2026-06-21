@@ -1,6 +1,6 @@
 // ============================================================================
 // APP — Signal Desk
-// Wires together: mode selection -> data fetch (Finnhub or demo) -> the
+// Wires together: mode selection -> data fetch (Twelve Data or demo) -> the
 // validated DecisionEngine -> rendering of ENTER/EXIT/WATCH signal cards.
 // ============================================================================
 
@@ -8,10 +8,10 @@
   const DECISION_TREE = JSON.parse(document.getElementById('decision-tree-data').textContent);
 
   const state = {
-    mode: null,            // 'scan' | 'watchlist'
+    mode: null,            // 'scan' | 'watchlist' | 'backtest'
     market: 'NASDAQ',
     watchlist: [],         // array of ticker strings
-    apiKey: localStorage.getItem('sd_finnhub_key') || '',
+    apiKey: localStorage.getItem('sd_apikey') || '',
     keyVerification: null, // null | {status: 'checking'|'ok'|'fail', message?}
     useDemoData: true,     // true until a valid key is provided & first fetch succeeds
     topN: 5,
@@ -21,9 +21,16 @@
     lastRunAt: null,
     openDetailIds: new Set(),
     error: null,
+    showWelcome: false,
+    // Backtest mode
+    backtestTickers: [],   // array of ticker strings
+    backtestDays: 90,      // 90 | 180 | 365
+    backtestCapital: 100,
+    backtestResults: [],   // array of runBacktest() results
+    backtestOpenTradeLog: new Set(), // symbols with the trade log expanded
   };
 
-  // Note: localStorage is used here only for the optional Finnhub key on the
+  // Note: localStorage is used here only for the optional Twelve Data key on the
   // user's own machine (this is a local single-file app, not a hosted
   // artifact) — it never leaves the browser.
 
@@ -75,7 +82,7 @@
       ]),
       el('div', { class: 'topbar-right' }, [
         clock,
-        el('button', { class: 'btn-ghost', onclick: () => { state.mode = null; state.lastRunAt = null; state.results = []; state.error = null; render(); } }, 'Change setup'),
+        el('button', { class: 'btn-ghost', onclick: () => { state.mode = null; state.lastRunAt = null; state.results = []; state.backtestResults = []; state.error = null; render(); } }, 'Change setup'),
       ]),
     ]);
   }
@@ -83,19 +90,80 @@
   // ---------------------------------------------------------------------
   // Setup screen (mode + market/watchlist selection)
   // ---------------------------------------------------------------------
+  // ---------------------------------------------------------------------
+  // First-visit welcome modal — shown once per browser, explains what this
+  // is and how demo data / the free key work, before anyone has to ask.
+  // ---------------------------------------------------------------------
+  function maybeShowWelcome() {
+    const seen = localStorage.getItem('sd_welcome_seen');
+    if (!seen) {
+      state.showWelcome = true;
+      render();
+    }
+  }
+
+  function dismissWelcome() {
+    localStorage.setItem('sd_welcome_seen', '1');
+    state.showWelcome = false;
+    render();
+  }
+
+  function renderWelcomeModal() {
+    const overlay = el('div', {
+      class: 'welcome-overlay',
+      onclick: (e) => { if (e.target === e.currentTarget) dismissWelcome(); },
+    });
+    const modal = el('div', { class: 'welcome-modal' }, [
+      el('div', { class: 'brand-mark welcome-mark' }, 'SD'),
+      el('h2', {}, 'Welcome to Signal Desk'),
+      el('p', { class: 'welcome-lead' },
+        'A decision-support tool that turns a trading decision tree into ENTER / EXIT / WATCH calls \u2014 either by scanning a market, or checking tickers you already follow.'),
+      el('div', { class: 'welcome-points' }, [
+        welcomePoint('\u25b6', 'Try it now, no setup', 'Pick a mode below and run it \u2014 it works immediately on realistic simulated prices, clearly labeled "DEMO DATA."'),
+        welcomePoint('\u26a1', 'Want real prices?', 'Look for the "Get my free key" button once you pick a mode. About a minute, no cost, and it stays in your browser only \u2014 never shared or sent anywhere but Twelve Data.'),
+        welcomePoint('\u26a0\ufe0f', 'Not investment advice', 'This is a decision-support sketch based on a rule-based reading of price/volume data \u2014 verify with the detailed rationale on each card before acting.'),
+      ]),
+      el('button', { class: 'btn-primary welcome-dismiss', onclick: () => dismissWelcome() }, 'Got it, let\u2019s go'),
+    ]);
+    overlay.appendChild(modal);
+    return overlay;
+  }
+
+  function welcomePoint(icon, title, body) {
+    return el('div', { class: 'welcome-point' }, [
+      el('span', { class: 'wp-icon' }, icon),
+      el('div', {}, [
+        el('p', { class: 'wp-title' }, title),
+        el('p', { class: 'wp-body' }, body),
+      ]),
+    ]);
+  }
+
+  function renderHowItWorksBanner() {
+    return el('div', { class: 'how-it-works-banner' }, [
+      el('span', { class: 'hiw-icon' }, '\u24d8'),
+      el('p', {}, [
+        el('strong', {}, 'Works instantly, no setup. '),
+        'Everything below runs on realistic simulated prices until you add a free key. ',
+        el('strong', {}, 'Want real prices? '),
+        'Look for "Get my free key" once you pick a mode below \u2014 about a minute, no cost, stays in your browser only.',
+      ]),
+    ]);
+  }
+
   function renderSetup() {
     const card = el('div', { class: 'setup-card' });
     card.appendChild(el('p', { class: 'setup-eyebrow' }, 'Step 1 of 1'));
-    card.appendChild(el('h2', {}, 'What do you want to monitor?'));
+    card.appendChild(el('h2', {}, 'What do you want to do?'));
     card.appendChild(el('p', { class: 'sub' },
-      'Pick a market to scan for the day\u2019s top setups, or track specific counters you already follow. Either way, every call below is produced by walking the trading decision tree against live price/volume data.'));
+      'Scan a market for the day\u2019s top setups, check tickers you already follow, or backtest the decision tree against history to see whether it would have made money.'));
 
-    const modeGrid = el('div', { class: 'mode-grid' });
+    const modeGrid = el('div', { class: 'mode-grid three-up' });
     const scanCard = el('div', { class: 'mode-card' + (state.mode === 'scan' ? ' active' : ''), onclick: () => { state.mode = 'scan'; render(); } }, [
       el('span', { class: 'num' }, 'OPTION 1'),
       el('div', { class: 'check' }),
       el('h3', {}, 'Scan a market'),
-      el('p', {}, 'Choose SGX, Nasdaq, or NYSE \u2014 get the day\u2019s top 3\u20135 ENTER/EXIT calls from that universe.'),
+      el('p', {}, 'Choose SGX, Nasdaq, or NYSE \u2014 get the day\u2019s top 3/5/10 ENTER/EXIT calls from that universe.'),
     ]);
     const wlCard = el('div', { class: 'mode-card' + (state.mode === 'watchlist' ? ' active' : ''), onclick: () => { state.mode = 'watchlist'; render(); } }, [
       el('span', { class: 'num' }, 'OPTION 2'),
@@ -103,7 +171,13 @@
       el('h3', {}, 'Track my own counters'),
       el('p', {}, 'Add the specific tickers you already follow \u2014 get an ENTER/EXIT/WATCH call on each.'),
     ]);
-    modeGrid.append(scanCard, wlCard);
+    const btCard = el('div', { class: 'mode-card' + (state.mode === 'backtest' ? ' active' : ''), onclick: () => { state.mode = 'backtest'; render(); } }, [
+      el('span', { class: 'num' }, 'OPTION 3'),
+      el('div', { class: 'check' }),
+      el('h3', {}, 'Backtest the model'),
+      el('p', {}, 'Pick tickers and a lookback period \u2014 see if following the tree\u2019s calls would have made money historically.'),
+    ]);
+    modeGrid.append(scanCard, wlCard, btCard);
     card.appendChild(modeGrid);
 
     if (state.mode === 'scan') {
@@ -114,19 +188,22 @@
         chips.appendChild(el('div', {
           class: 'chip' + (state.market === key ? ' active' : ''),
           onclick: () => { state.market = key; render(); },
-        }, m.label));
+        }, [
+          m.label,
+          m.isDemoOnly ? el('span', { class: 'demo-only-badge' }, 'DEMO') : null,
+        ]));
       });
       detail.appendChild(chips);
-      if (state.market === 'SGX') {
+      if (MARKET_UNIVERSES[state.market].isDemoOnly) {
         detail.appendChild(el('p', { class: 'api-key-note', style: 'margin-top:10px;' },
-          MARKET_UNIVERSES.SGX.note));
+          MARKET_UNIVERSES[state.market].demoOnlyReason));
       }
       const topNRow = el('div', { class: 'settings-row' }, [
         el('div', { class: 'settings-field' }, [
           el('label', {}, 'Show top'),
           (() => {
             const sel = el('select', { onchange: (e) => { state.topN = Number(e.target.value); } });
-            [3, 4, 5].forEach((n) => {
+            [3, 5, 10].forEach((n) => {
               const opt = el('option', { value: n }, `Top ${n}`);
               if (n === state.topN) opt.setAttribute('selected', 'selected');
               sel.appendChild(opt);
@@ -165,10 +242,75 @@
       card.appendChild(detail);
     }
 
+    if (state.mode === 'backtest') {
+      const detail = el('div', { class: 'setup-detail' });
+      detail.appendChild(el('label', { class: 'field-label' }, 'Tickers to backtest'));
+      const row = el('div', { class: 'ticker-input-row' });
+      const input = el('input', {
+        class: 'ticker-input',
+        placeholder: 'e.g. AAPL, PANW, CRWD, C, JPM \u2014 press Enter to add',
+        onkeydown: (e) => {
+          if (e.key === 'Enter') { addBacktestTicker(input.value); input.value = ''; }
+        },
+      });
+      const addBtn = el('button', { class: 'btn-add', onclick: () => { addBacktestTicker(input.value); input.value = ''; } }, 'Add');
+      row.append(input, addBtn);
+      detail.appendChild(row);
+
+      const pills = el('div', { class: 'ticker-pills' });
+      state.backtestTickers.forEach((t) => {
+        pills.appendChild(el('div', { class: 'ticker-pill' }, [
+          t,
+          el('button', { onclick: () => { state.backtestTickers = state.backtestTickers.filter((x) => x !== t); render(); } }, '\u00d7'),
+        ]));
+      });
+      detail.appendChild(pills);
+
+      if (state.backtestTickers.some((t) => inferMarketForSymbol(t) !== 'NASDAQ' && MARKET_UNIVERSES[inferMarketForSymbol(t)].isDemoOnly)) {
+        detail.appendChild(el('p', { class: 'api-key-note', style: 'margin-top:10px;' },
+          '\u26a0\ufe0f One or more tickers above are from a demo-only market (e.g. SGX) \u2014 those will be backtested on simulated data, not real history.'));
+      }
+
+      const settingsRow = el('div', { class: 'settings-row' }, [
+        el('div', { class: 'settings-field' }, [
+          el('label', {}, 'Lookback period'),
+          (() => {
+            const sel = el('select', { onchange: (e) => { state.backtestDays = Number(e.target.value); } });
+            [
+              [90, '90 days'], [180, '180 days'], [365, '365 days (1 year)'],
+            ].forEach(([n, label]) => {
+              const opt = el('option', { value: n }, label);
+              if (n === state.backtestDays) opt.setAttribute('selected', 'selected');
+              sel.appendChild(opt);
+            });
+            return sel;
+          })(),
+        ]),
+        el('div', { class: 'settings-field' }, [
+          el('label', {}, 'Starting capital per ticker'),
+          el('input', {
+            type: 'number', min: '10', step: '10', value: state.backtestCapital,
+            oninput: (e) => { state.backtestCapital = Math.max(1, Number(e.target.value) || 100); },
+          }),
+        ]),
+      ]);
+      detail.appendChild(settingsRow);
+      detail.appendChild(el('p', { class: 'api-key-note', style: 'margin-top:10px;' },
+        'Each ticker is backtested independently with its own starting capital \u2014 results are not pooled into one portfolio. The model re-evaluates the decision tree on every day in the window using only the data that would have been available that day (no lookahead), enters on ENTER, and exits on EXIT.'));
+      card.appendChild(detail);
+    }
+
     function addTicker(raw) {
       const v = raw.trim().toUpperCase();
       if (!v) return;
       if (!state.watchlist.includes(v)) state.watchlist = [...state.watchlist, v];
+      render();
+    }
+
+    function addBacktestTicker(raw) {
+      const v = raw.trim().toUpperCase();
+      if (!v) return;
+      if (!state.backtestTickers.includes(v)) state.backtestTickers = [...state.backtestTickers, v];
       render();
     }
 
@@ -184,11 +326,11 @@
         keyCard.appendChild(el('div', { class: 'key-step highlight' }, [
           el('span', { class: 'key-step-num' }, '1'),
           el('div', {}, [
-            el('p', { class: 'key-step-title' }, 'Get a free key (about a minute, one time)'),
-            el('p', { class: 'key-step-sub' }, 'No cost. Lets you pull real prices instead of demo data.'),
+            el('p', { class: 'key-step-title' }, 'Get a free key (fastest: sign up with Google)'),
+            el('p', { class: 'key-step-sub' }, 'No cost. Twelve Data\u2019s signup has a "Sign up with Google" button \u2014 one click, no password to create.'),
           ]),
           el('a', {
-            href: 'https://finnhub.io/register', target: '_blank', rel: 'noopener',
+            href: 'https://twelvedata.com/register', target: '_blank', rel: 'noopener',
             class: 'btn-get-key',
           }, 'Get my free key \u2197'),
         ]));
@@ -200,18 +342,18 @@
           el('p', { class: 'key-step-title' }, hasKey ? 'Key saved in this browser' : 'Paste your key here'),
           el('div', { class: 'key-input-row' }, [
             el('input', {
-              type: 'password', placeholder: 'paste your Finnhub API key',
+              type: 'password', placeholder: 'paste your Twelve Data API key',
               value: state.apiKey,
               oninput: (e) => {
                 state.apiKey = e.target.value.trim();
-                localStorage.setItem('sd_finnhub_key', state.apiKey);
+                localStorage.setItem('sd_apikey', state.apiKey);
                 state.keyVerification = null;
                 render();
               },
             }),
             hasKey ? el('button', {
               class: 'btn-ghost',
-              onclick: () => { state.apiKey = ''; state.keyVerification = null; localStorage.removeItem('sd_finnhub_key'); render(); },
+              onclick: () => { state.apiKey = ''; state.keyVerification = null; localStorage.removeItem('sd_apikey'); render(); },
             }, 'Remove') : null,
           ]),
         ]),
@@ -238,18 +380,23 @@
       detail.appendChild(keyCard);
       detail.appendChild(el('p', { class: 'api-key-note' },
         hasKey
-          ? 'Your key stays in this browser only \u2014 it\u2019s never sent anywhere except directly to Finnhub.'
+          ? 'Your key stays in this browser only \u2014 it\u2019s never sent anywhere except directly to Twelve Data.'
           : 'Without a key, the app runs on realistic simulated price data so you can try the full flow immediately \u2014 results will be clearly labeled as demo data.'));
       card.appendChild(detail);
 
       const footer = el('div', { class: 'setup-footer' });
-      const canRun = state.mode === 'scan' || (state.mode === 'watchlist' && state.watchlist.length > 0);
+      const canRun = state.mode === 'scan'
+        || (state.mode === 'watchlist' && state.watchlist.length > 0)
+        || (state.mode === 'backtest' && state.backtestTickers.length > 0);
       footer.appendChild(el('div'));
+      const buttonLabel = state.mode === 'scan' ? `Scan ${MARKET_UNIVERSES[state.market].label} now`
+        : state.mode === 'backtest' ? `Run ${state.backtestDays}-day backtest`
+        : 'Check my counters';
       footer.appendChild(el('button', {
         class: 'btn-primary',
         disabled: !canRun ? 'disabled' : null,
-        onclick: () => { if (canRun) runScan(); },
-      }, state.mode === 'scan' ? `Scan ${MARKET_UNIVERSES[state.market].label} now` : 'Check my counters'));
+        onclick: () => { if (canRun) { state.mode === 'backtest' ? runBacktestFlow() : runScan(); } },
+      }, buttonLabel));
       card.appendChild(footer);
     }
 
@@ -261,14 +408,14 @@
   // ---------------------------------------------------------------------
   // ---------------------------------------------------------------------
   // One lightweight call to confirm a freshly-pasted key actually works,
-  // so a typo or an unconfirmed Finnhub signup surfaces immediately rather
+  // so a typo or an unconfirmed Twelve Data signup surfaces immediately rather
   // than only after a full multi-ticker scan.
   // ---------------------------------------------------------------------
   async function verifyApiKey() {
     state.keyVerification = { status: 'checking' };
     render();
     try {
-      const quote = await Finnhub.getQuote('AAPL', state.apiKey);
+      const quote = await TwelveData.getQuote('AAPL', state.apiKey);
       if (quote && typeof quote.c === 'number' && quote.c > 0) {
         state.keyVerification = { status: 'ok' };
       } else {
@@ -276,11 +423,59 @@
       }
     } catch (err) {
       const msg = (err.message || String(err));
+      const looksRejected = /invalid|unauthorized|api ?key|forbidden|403|401/i.test(msg);
       state.keyVerification = {
         status: 'fail',
-        message: /401|403/.test(msg) ? 'Key was rejected \u2014 check it\u2019s copied correctly and your Finnhub signup is confirmed.' : `Couldn\u2019t verify (${msg}).`,
+        message: looksRejected ? 'Key was rejected \u2014 check it\u2019s copied correctly and your Twelve Data signup is confirmed.' : `Couldn\u2019t verify (${msg}).`,
       };
     }
+    render();
+  }
+
+  // ---------------------------------------------------------------------
+  // Backtest flow: fetches lookback-plus-buffer history per ticker (real
+  // data for non-demo-only markets with a key, demo data otherwise), then
+  // runs the already-validated day-by-day backtest engine on it.
+  // ---------------------------------------------------------------------
+  async function runBacktestFlow() {
+    state.loading = true;
+    state.error = null;
+    state.backtestResults = [];
+    render();
+
+    const hasKey = !!state.apiKey;
+    const tickers = state.backtestTickers;
+    state.loadProgress = { done: 0, total: tickers.length };
+
+    // Need MIN_LOOKBACK_BARS (25) of context before day 1 of the actual
+    // backtest window, plus a small safety margin for weekends/holidays.
+    const fetchDays = Math.ceil(state.backtestDays * 1.45) + 40;
+
+    const results = [];
+    for (const symbol of tickers) {
+      try {
+        const marketKey = inferMarketForSymbol(symbol);
+        const market = MARKET_UNIVERSES[marketKey];
+        const useLive = hasKey && !market.isDemoOnly;
+
+        const candles = useLive
+          ? await TwelveData.getDailyCandles(symbol, state.apiKey, fetchDays)
+          : genDemoCandles(symbol, fetchDays).candles;
+
+        const result = window.runBacktest(symbol, candles, DECISION_TREE, state.backtestDays, state.backtestCapital);
+        result.isDemo = !useLive;
+        result.isDemoOnlyMarket = !!market.isDemoOnly;
+        results.push(result);
+      } catch (err) {
+        results.push({ symbol, error: err.message || String(err) });
+      }
+      state.loadProgress.done++;
+      render();
+    }
+
+    state.backtestResults = results;
+    state.loading = false;
+    state.lastRunAt = new Date();
     render();
   }
 
@@ -307,10 +502,12 @@
 
     const benchmarkCandlesByMarket = {};
     for (const marketKey of marketsInPlay) {
-      const benchmark = MARKET_UNIVERSES[marketKey].benchmark;
+      const market = MARKET_UNIVERSES[marketKey];
+      const benchmark = market.benchmark;
+      const useLive = hasKey && !market.isDemoOnly;
       try {
-        benchmarkCandlesByMarket[marketKey] = hasKey
-          ? await Finnhub.getDailyCandles(benchmark.symbol, state.apiKey, 150)
+        benchmarkCandlesByMarket[marketKey] = useLive
+          ? await TwelveData.getDailyCandles(benchmark.symbol, state.apiKey, 150)
           : genDemoBenchmarkCandles(benchmark.symbol, 130);
       } catch (err) {
         benchmarkCandlesByMarket[marketKey] = null; // market context simply unavailable for this run
@@ -322,25 +519,31 @@
 
     for (const symbol of symbols) {
       try {
+        const marketKey = state.mode === 'scan' ? state.market : inferMarketForSymbol(symbol);
+        const market = MARKET_UNIVERSES[marketKey];
+        // A symbol uses real data only if a key is present AND its market
+        // actually has free coverage (SGX never does, regardless of key).
+        const useLive = hasKey && !market.isDemoOnly;
+
         let candles;
-        if (hasKey) {
-          candles = await Finnhub.getDailyCandles(symbol, state.apiKey, 150);
+        if (useLive) {
+          candles = await TwelveData.getDailyCandles(symbol, state.apiKey, 150);
         } else {
           candles = genDemoCandles(symbol, 130).candles;
         }
         const evalResult = DecisionEngine.evaluateTicker(symbol, candles, DECISION_TREE);
         evalResult.lastClose = candles[candles.length - 1].c;
         evalResult.prevClose = candles[candles.length - 2] ? candles[candles.length - 2].c : evalResult.lastClose;
-        evalResult.isDemo = !hasKey;
+        evalResult.isDemo = !useLive;
+        evalResult.isDemoOnlyMarket = !!market.isDemoOnly;
 
-        const marketKey = state.mode === 'scan' ? state.market : inferMarketForSymbol(symbol);
         const benchCandles = benchmarkCandlesByMarket[marketKey];
         evalResult.marketContext = benchCandles
-          ? { ...computeMarketRelativeMove(candles, benchCandles), benchmarkLabel: MARKET_UNIVERSES[marketKey].benchmark.label }
+          ? { ...computeMarketRelativeMove(candles, benchCandles), benchmarkLabel: market.benchmark.label }
           : null;
 
         try {
-          evalResult.valuation = hasKey ? await getValuationContext(symbol, state.apiKey) : genDemoValuation(symbol);
+          evalResult.valuation = useLive ? await getValuationContext(symbol, state.apiKey) : genDemoValuation(symbol);
         } catch (valErr) {
           evalResult.valuation = { error: valErr.message || String(valErr) };
         }
@@ -527,7 +730,10 @@
     card.appendChild(detail);
 
     if (r.isDemo) {
-      card.appendChild(el('p', { style: 'font-size:10.5px;color:var(--text-faint);margin:0;font-family:var(--mono);' }, 'DEMO DATA \u2014 not a live quote'));
+      const label = r.isDemoOnlyMarket
+        ? 'DEMO DATA \u2014 this market has no free live source, see note above'
+        : 'DEMO DATA \u2014 not a live quote';
+      card.appendChild(el('p', { style: 'font-size:10.5px;color:var(--text-faint);margin:0;font-family:var(--mono);' }, label));
     }
 
     return card;
@@ -549,7 +755,7 @@
 
     if (state.useDemoData) {
       wrap.appendChild(el('div', { class: 'status-banner warn' },
-        '\u26a0\ufe0f Running on simulated demo data (no Finnhub API key set). Add a free key in setup to evaluate real prices.'));
+        '\u26a0\ufe0f Running on simulated demo data (no Twelve Data API key set). Add a free key in setup to evaluate real prices.'));
     }
     if (state.error) {
       wrap.appendChild(el('div', { class: 'status-banner error' }, state.error));
@@ -603,18 +809,165 @@
   }
 
   // ---------------------------------------------------------------------
+  // Backtest dashboard
+  // ---------------------------------------------------------------------
+  function renderBacktestDashboard() {
+    const wrap = el('div');
+    wrap.appendChild(el('div', { class: 'status-banner info' },
+      `Backtesting ${state.backtestTickers.join(', ')} \u00b7 ${state.backtestDays} days \u00b7 $${state.backtestCapital} starting capital each`));
+
+    if (state.backtestResults.some((r) => r.isDemo)) {
+      wrap.appendChild(el('div', { class: 'status-banner warn' },
+        '\u26a0\ufe0f One or more tickers ran on simulated demo data (no key set, or a demo-only market like SGX) \u2014 those results are illustrative only, not a real historical test.'));
+    }
+
+    const header = el('div', { class: 'dash-header' }, [
+      el('h2', {}, `Backtest results \u2014 last ${state.backtestDays} days`),
+      state.lastRunAt ? el('span', { class: 'meta' }, 'Updated ' + fmtTime(state.lastRunAt)) : null,
+    ]);
+    wrap.appendChild(header);
+
+    if (state.loading) {
+      wrap.appendChild(el('div', { class: 'loading-row' }, [
+        el('span', { class: 'spinner' }),
+        `Backtesting ${state.loadProgress.done}/${state.loadProgress.total} \u2014 walking the decision tree day by day\u2026`,
+      ]));
+    }
+
+    if (!state.loading && state.backtestResults.length === 0) {
+      wrap.appendChild(el('div', { class: 'empty-state' }, [
+        el('div', { class: 'icon' }, '\u25ce'),
+        el('p', {}, 'No results yet.'),
+      ]));
+    } else {
+      const grid = el('div', { class: 'card-grid' });
+      state.backtestResults.forEach((r) => grid.appendChild(renderBacktestCard(r)));
+      wrap.appendChild(grid);
+    }
+
+    wrap.appendChild(el('div', { class: 'dash-actions', style: 'margin-top:18px;' }, [
+      el('button', { class: 'btn-ghost', onclick: () => runBacktestFlow() }, state.loading ? 'Re-running\u2026' : 'Re-run now'),
+    ]));
+
+    wrap.appendChild(el('div', { class: 'footer-note' },
+      'Backtest results show what the decision tree WOULD have called historically, replaying each day with only the ' +
+      'information available up to that day (no lookahead). Past performance \u2014 simulated or real \u2014 does not predict future ' +
+      'results. This is a decision-support sketch, not investment advice.'));
+
+    return wrap;
+  }
+
+  function renderBacktestCard(r) {
+    if (r.error) {
+      return el('div', { class: 'signal-card' }, [
+        el('div', { class: 'sc-top' }, [
+          el('div', { class: 'sc-ticker' }, r.symbol),
+          el('span', { class: 'verdict-badge WATCH' }, 'NO DATA'),
+        ]),
+        el('p', { class: 'sc-rationale' }, r.error),
+      ]);
+    }
+
+    const isProfit = r.totalReturnPct >= 0;
+    const card = el('div', { class: `signal-card verdict-${isProfit ? 'ENTER' : 'EXIT'}` });
+
+    card.appendChild(el('div', { class: 'sc-top' }, [
+      el('div', {}, [
+        el('div', { class: 'sc-ticker' }, r.symbol),
+        el('div', { class: 'sc-price-row' }, [
+          el('span', { class: 'sc-price' }, `$${r.startingCapital} \u2192 $${r.finalEquity.toFixed(2)}`),
+        ]),
+      ]),
+      el('span', { class: `verdict-badge ${isProfit ? 'ENTER' : 'EXIT'}` }, `${isProfit ? '+' : ''}${r.totalReturnPct.toFixed(1)}%`),
+    ]));
+
+    const bhDiff = r.totalReturnPct - r.buyHoldReturnPct;
+    const bhBeat = bhDiff >= 0;
+    card.appendChild(el('div', { class: 'sc-context' }, [
+      el('div', { class: 'context-row' }, [
+        el('span', { class: `context-tag ${bhBeat ? 'good' : 'flag'}` }, bhBeat ? 'BEAT B&H' : 'TRAILED B&H'),
+        el('span', { class: 'context-text' }, [
+          el('strong', {}, `${bhBeat ? 'Outperformed' : 'Underperformed'} buy-and-hold by ${Math.abs(bhDiff).toFixed(1)} pts. `),
+          `Buy-and-hold over the same ${r.tradableDays} days: ${r.buyHoldReturnPct >= 0 ? '+' : ''}${r.buyHoldReturnPct.toFixed(1)}%.`,
+        ]),
+      ]),
+      el('div', { class: 'context-row' }, [
+        el('span', { class: 'context-tag neutral' }, 'TRADES'),
+        el('span', { class: 'context-text' }, r.tradeCount > 0
+          ? `${r.tradeCount} closed trade${r.tradeCount === 1 ? '' : 's'} \u00b7 ${r.winCount} win, ${r.lossCount} loss \u00b7 ${r.winRatePct.toFixed(0)}% win rate${r.openPosition ? ' \u00b7 still holding a position at period end' : ''}`
+          : 'No ENTER signal fired in this window \u2014 stayed in cash the whole period.'),
+      ]),
+    ]));
+
+    const detailId = 'bt_' + r.symbol;
+    const isOpen = state.backtestOpenTradeLog.has(detailId);
+    const toggle = el('button', { class: 'sc-toggle' + (isOpen ? ' open' : '') }, [
+      el('span', { class: 'chevron' }, '\u25b8'),
+      isOpen ? 'Hide trade log' : 'Show trade log',
+    ]);
+    toggle.addEventListener('click', () => {
+      if (isOpen) state.backtestOpenTradeLog.delete(detailId); else state.backtestOpenTradeLog.add(detailId);
+      render();
+    });
+    card.appendChild(toggle);
+
+    const detail = el('div', { class: 'sc-detail' + (isOpen ? ' open' : '') });
+    if (isOpen) {
+      if (r.trades.length === 0) {
+        detail.appendChild(el('p', { style: 'font-size:12.5px;color:var(--text-dim);margin:0;' }, 'No closed trades to show.'));
+      } else {
+        const table = el('div', { class: 'trade-log' });
+        r.trades.forEach((t, i) => {
+          const win = t.pnl >= 0;
+          table.appendChild(el('div', { class: 'trade-row' }, [
+            el('span', { class: 'trade-num' }, `#${i + 1}`),
+            el('span', {}, `${t.entryDate} @ $${t.entryPrice.toFixed(2)}`),
+            el('span', { class: 'trade-arrow' }, '\u2192'),
+            el('span', {}, `${t.exitDate} @ $${t.exitPrice.toFixed(2)}`),
+            el('span', { class: `trade-pnl ${win ? 'win' : 'loss'}` }, `${win ? '+' : ''}${t.pnlPct.toFixed(1)}%`),
+          ]));
+        });
+        detail.appendChild(table);
+      }
+      if (r.openPosition) {
+        const op = r.openPosition;
+        const win = op.unrealizedPnlPct >= 0;
+        detail.appendChild(el('p', { style: 'font-size:11.5px;color:var(--text-faint);margin:8px 0 0;' },
+          `Still holding: entered ${op.entryDate} @ $${op.entryPrice.toFixed(2)}, marked ${op.markDate} @ $${op.markPrice.toFixed(2)} (${win ? '+' : ''}${op.unrealizedPnlPct.toFixed(1)}% unrealized).`));
+      }
+    }
+    card.appendChild(detail);
+
+    if (r.isDemo) {
+      const label = r.isDemoOnlyMarket
+        ? 'DEMO DATA \u2014 this market has no free live source, see note above'
+        : 'DEMO DATA \u2014 not real historical prices';
+      card.appendChild(el('p', { style: 'font-size:10.5px;color:var(--text-faint);margin:0;font-family:var(--mono);' }, label));
+    }
+
+    return card;
+  }
+
+  // ---------------------------------------------------------------------
   // Root render
   // ---------------------------------------------------------------------
   function render() {
     app.innerHTML = '';
     app.appendChild(renderTopbar());
     const showDashboard = state.mode && (state.loading || state.lastRunAt);
-    if (showDashboard) {
+    if (showDashboard && state.mode === 'backtest') {
+      app.appendChild(renderBacktestDashboard());
+    } else if (showDashboard) {
       app.appendChild(renderDashboard());
     } else {
+      app.appendChild(renderHowItWorksBanner());
       app.appendChild(renderSetup());
+    }
+    if (state.showWelcome) {
+      app.appendChild(renderWelcomeModal());
     }
   }
 
   render();
+  maybeShowWelcome();
 })();

@@ -11,10 +11,12 @@ function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed
 
 async function loadApp({ mockFetchFail = false } = {}) {
   const htmlRaw = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-  // Strip the external script tags (engine.bundle.js, data-layer.js, app.bundle.js)
-  // and the Google Fonts <link> — jsdom can't resolve relative file:// resources
-  // via its HTTP-only resource loader, so we inject their contents directly.
+  // Strip the external script tags (engine.bundle.js, backtest_engine.bundle.js,
+  // data-layer.js, app.bundle.js) and the Google Fonts <link> — jsdom can't
+  // resolve relative file:// resources via its HTTP-only resource loader, so
+  // we inject their contents directly.
   const engineSrc = fs.readFileSync(path.join(__dirname, 'engine.bundle.js'), 'utf8');
+  const backtestEngineSrc = fs.readFileSync(path.join(__dirname, 'backtest_engine.bundle.js'), 'utf8');
   const dataLayerSrc = fs.readFileSync(path.join(__dirname, 'data-layer.js'), 'utf8');
   const appSrc = fs.readFileSync(path.join(__dirname, 'app.bundle.js'), 'utf8');
 
@@ -22,6 +24,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     .replace(/<link[^>]*fonts\.googleapis[^>]*>/g, '')
     .replace(/<link[^>]*fonts\.gstatic[^>]*>/g, '')
     .replace('<script src="engine.bundle.js"></script>', () => `<script>${engineSrc}</script>`)
+    .replace('<script src="backtest_engine.bundle.js"></script>', () => `<script>${backtestEngineSrc}</script>`)
     .replace('<script src="data-layer.js"></script>', () => `<script>${dataLayerSrc}</script>`)
     .replace('<script src="app.bundle.js"></script>', () => `<script>${appSrc}</script>`);
 
@@ -31,14 +34,11 @@ async function loadApp({ mockFetchFail = false } = {}) {
   });
   const { window } = dom;
 
-  window.localStorage = (() => {
-    let store = {};
-    return {
-      getItem: (k) => (k in store ? store[k] : null),
-      setItem: (k, v) => { store[k] = String(v); },
-      removeItem: (k) => { delete store[k]; },
-    };
-  })();
+  // NOTE: jsdom provides its own native window.localStorage and does not
+  // allow it to be overridden by assignment (the assignment silently no-ops
+  // rather than throwing) — so we rely on jsdom's real Storage implementation
+  // here. Each `new JSDOM(...)` instance gets its own isolated storage, which
+  // is exactly the per-test isolation we need, so no mock is necessary.
 
   window.fetch = async (url) => {
     if (mockFetchFail) {
@@ -59,7 +59,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     const setupCard = document.querySelector('.setup-card');
     assert(setupCard, 'expected .setup-card to be present on initial render');
     const modeCards = document.querySelectorAll('.mode-card');
-    assert(modeCards.length === 2, `expected 2 mode cards, got ${modeCards.length}`);
+    assert(modeCards.length === 3, `expected 3 mode cards, got ${modeCards.length}`);
   });
 
   await test_async('decision tree JSON embed parses without error and has at least one result-type leaf for every question branch', async () => {
@@ -71,11 +71,11 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(resultNodes.length > 0, 'expected at least one result-type leaf node in the embedded tree');
   });
 
-  await test_async('DecisionEngine, MARKET_UNIVERSES, Finnhub, genDemoCandles are all defined on window after script load', async () => {
+  await test_async('DecisionEngine, MARKET_UNIVERSES, TwelveData, genDemoCandles are all defined on window after script load', async () => {
     const { window } = await loadApp();
     assert(typeof window.DecisionEngine.evaluateTicker === 'function', 'DecisionEngine.evaluateTicker missing');
     assert(typeof window.MARKET_UNIVERSES === 'object', 'MARKET_UNIVERSES missing');
-    assert(typeof window.Finnhub.getDailyCandles === 'function', 'Finnhub.getDailyCandles missing');
+    assert(typeof window.TwelveData.getDailyCandles === 'function', 'TwelveData.getDailyCandles missing');
     assert(typeof window.genDemoCandles === 'function', 'genDemoCandles missing');
   });
 
@@ -303,13 +303,13 @@ async function loadApp({ mockFetchFail = false } = {}) {
 
   console.log('\n--- Key onboarding flow ---');
 
-  await test_async('Setup screen shows a prominent "Get my free key" link pointing to Finnhub signup when no key is set', async () => {
+  await test_async('Setup screen shows a prominent "Get my free key" link pointing to Twelve Data signup when no key is set', async () => {
     const { document } = await loadApp();
     click(document.querySelectorAll('.mode-card')[1]);
     await tick();
     const getKeyLink = document.querySelector('.btn-get-key');
     assert(getKeyLink, 'expected a "Get my free key" call-to-action when no key is set');
-    assert(getKeyLink.getAttribute('href') === 'https://finnhub.io/register', 'expected the CTA to link to Finnhub registration');
+    assert(getKeyLink.getAttribute('href') === 'https://twelvedata.com/register', 'expected the CTA to link to Twelve Data registration');
     assert(getKeyLink.getAttribute('target') === '_blank', 'expected the signup link to open in a new tab, not navigate away from the app');
   });
 
@@ -326,11 +326,11 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(/Key saved/.test(document.querySelector('.key-onboarding').textContent), 'expected a saved-key confirmation message');
   });
 
-  await test_async('Verify-key button reports success when Finnhub returns a valid quote', async () => {
+  await test_async('Verify-key button reports success when Twelve Data returns a valid quote', async () => {
     const { document, window } = await loadApp();
     window.fetch = async (url) => ({
       ok: true,
-      json: async () => ({ c: 201.5, h: 203, l: 199, o: 200, pc: 198 }),
+      json: async () => ({ symbol: 'AAPL', close: '201.50000', high: '203.00000', low: '199.00000', open: '200.00000', previous_close: '198.00000' }),
     });
     click(document.querySelectorAll('.mode-card')[1]);
     await tick();
@@ -346,9 +346,12 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(status && status.classList.contains('ok'), `expected a success status after verifying a working key, got: ${status && status.className}`);
   });
 
-  await test_async('Verify-key button reports failure clearly when Finnhub rejects the key (401/403)', async () => {
+  await test_async('Verify-key button reports failure clearly when Twelve Data rejects the key (401/403)', async () => {
     const { document, window } = await loadApp();
-    window.fetch = async (url) => ({ ok: false, status: 401, statusText: 'Unauthorized', text: async () => 'invalid api key' });
+    window.fetch = async (url) => ({
+      ok: false,
+      json: async () => ({ code: 401, message: 'Invalid apikey', status: 'error' }),
+    });
     click(document.querySelectorAll('.mode-card')[1]);
     await tick();
     const keyInput = document.querySelector('input[type=password]');
@@ -365,7 +368,10 @@ async function loadApp({ mockFetchFail = false } = {}) {
 
   await test_async('Editing the key after a verification result clears the stale verification status', async () => {
     const { document, window } = await loadApp();
-    window.fetch = async (url) => ({ ok: true, json: async () => ({ c: 100 }) });
+    window.fetch = async (url) => ({
+      ok: true,
+      json: async () => ({ symbol: 'AAPL', close: '100.00000', high: '101', low: '99', open: '99.5', previous_close: '99' }),
+    });
     click(document.querySelectorAll('.mode-card')[1]);
     await tick();
     const keyInput = document.querySelector('input[type=password]');
@@ -397,7 +403,298 @@ async function loadApp({ mockFetchFail = false } = {}) {
     click(removeBtn);
     await tick();
     assert(document.querySelector('.btn-get-key'), 'expected the "Get my free key" CTA to return after removing the key');
-    assert(window.localStorage.getItem('sd_finnhub_key') === null, 'expected the key to be cleared from localStorage after Remove');
+    assert(window.localStorage.getItem('sd_apikey') === null, 'expected the key to be cleared from localStorage after Remove');
+  });
+
+  console.log('\n--- First-visit welcome & how-it-works banner ---');
+
+  await test_async('Welcome modal appears on first load (fresh browser, never seen before)', async () => {
+    const { document } = await loadApp();
+    const overlay = document.querySelector('.welcome-overlay');
+    assert(overlay, 'expected the welcome modal to appear on a fresh load with no "seen" flag set');
+    assert(/Welcome to Signal Desk/.test(overlay.textContent), 'expected the welcome modal to identify the app by name');
+    assert(/free key/i.test(overlay.textContent), 'expected the welcome modal to mention the free key flow');
+    assert(/demo|simulated/i.test(overlay.textContent), 'expected the welcome modal to mention demo/simulated data');
+  });
+
+  await test_async('Clicking "Got it" dismisses the welcome modal and persists the dismissal in localStorage', async () => {
+    const { document, window } = await loadApp();
+    assert(document.querySelector('.welcome-overlay'), 'sanity check: modal should be present before dismissal');
+    const dismissBtn = document.querySelector('.welcome-dismiss');
+    assert(dismissBtn, 'expected a dismiss button on the welcome modal');
+    click(dismissBtn);
+    await tick();
+    assert(!document.querySelector('.welcome-overlay'), 'expected the modal to close after clicking dismiss');
+    assert(window.localStorage.getItem('sd_welcome_seen') === '1', 'expected the dismissal to be recorded in localStorage so it does not reappear');
+  });
+
+  await test_async('Clicking the overlay background (outside the modal card) also dismisses it', async () => {
+    const { document, window } = await loadApp();
+    const overlay = document.querySelector('.welcome-overlay');
+    overlay.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await tick();
+    assert(!document.querySelector('.welcome-overlay'), 'expected clicking the overlay backdrop to dismiss the modal');
+  });
+
+  await test_async('Clicking inside the modal card itself does NOT dismiss it (only backdrop or explicit dismiss button should)', async () => {
+    const { document, window } = await loadApp();
+    const modal = document.querySelector('.welcome-modal');
+    modal.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await tick();
+    assert(document.querySelector('.welcome-overlay'), 'expected clicking inside the modal card to leave it open');
+  });
+
+  await test_async('The persistent "how it works" banner is shown on the setup screen alongside the modal', async () => {
+    const { document } = await loadApp();
+    const banner = document.querySelector('.how-it-works-banner');
+    assert(banner, 'expected the always-visible how-it-works banner on the setup screen');
+    assert(/no setup/i.test(banner.textContent), 'expected the banner to mention working with no setup required');
+    assert(/free key/i.test(banner.textContent), 'expected the banner to mention the free key option');
+  });
+
+  await test_async('How-it-works banner disappears once a scan/check is running (dashboard view), not cluttering results', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelector('.welcome-dismiss')); // clear modal out of the way first
+    await tick();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    assert(!document.querySelector('.how-it-works-banner'), 'expected the setup-screen banner to be absent once results are showing');
+  });
+
+  console.log('\n--- Top N selector (3/5/10) ---');
+
+  await test_async('Top N selector offers exactly 3, 5, and 10 (not 4)', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]); // scan mode
+    await tick();
+    const select = document.querySelector('select');
+    const values = [...select.querySelectorAll('option')].map((o) => o.value);
+    assert(values.length === 3, `expected exactly 3 options, got ${values.length}`);
+    assert(values.includes('3') && values.includes('5') && values.includes('10'), `expected options [3,5,10], got [${values.join(',')}]`);
+    assert(!values.includes('4'), 'expected 4 to no longer be an option');
+  });
+
+  await test_async('Selecting Top 10 and scanning returns up to 10 results (demo mode)', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const select = document.querySelector('select');
+    select.value = '10';
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const cards = document.querySelectorAll('.signal-card');
+    assert(cards.length <= 11, `expected up to 10 results (+1 possible error card), got ${cards.length}`);
+    assert(cards.length > 3, `expected materially more than the old top-3/5 cap when Top 10 is selected, got ${cards.length}`);
+  });
+
+  console.log('\n--- SGX demo-only forcing ---');
+
+  await test_async('SGX market chip shows a DEMO badge in the market picker', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const chips = [...document.querySelectorAll('.chip')];
+    const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
+    assert(sgxChip, 'expected an SGX chip in the market picker');
+    assert(sgxChip.querySelector('.demo-only-badge'), 'expected a DEMO badge on the SGX chip');
+  });
+
+  await test_async('Selecting SGX shows the demo-only explanation note', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const chips = [...document.querySelectorAll('.chip')];
+    const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
+    click(sgxChip);
+    await tick();
+    const note = document.querySelector('.api-key-note');
+    assert(note && /no free data source/i.test(note.textContent), 'expected the SGX demo-only explanation to be shown');
+  });
+
+  await test_async('Scanning SGX with a (mocked-working) API key still produces demo-labeled results, not live calls', async () => {
+    const { document, window } = await loadApp();
+    let liveCandleCallMade = false;
+    window.fetch = async (url) => {
+      if (String(url).includes('time_series')) liveCandleCallMade = true;
+      return { ok: true, json: async () => ({ status: 'ok', values: [] }) };
+    };
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    const chips = [...document.querySelectorAll('.chip')];
+    const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
+    click(sgxChip);
+    await tick();
+    const keyInput = document.querySelector('input[type=password]');
+    keyInput.value = 'some-real-key';
+    keyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    assert(!liveCandleCallMade, 'expected SGX scan to NEVER call the live time_series endpoint, even with a key present');
+    const demoLabels = [...document.querySelectorAll('.signal-card')].filter((c) => /DEMO DATA/.test(c.textContent));
+    assert(demoLabels.length > 0, 'expected SGX result cards to be labeled as demo data even with a key present');
+    assert(demoLabels.some((c) => /no free live source/i.test(c.textContent)), 'expected the demo-only-market explanation to appear on at least one card');
+  });
+
+  await test_async('Watchlist mode: an SGX ticker (.SI suffix) is also forced to demo even with a key present', async () => {
+    const { document, window } = await loadApp();
+    let liveCandleCallMade = false;
+    window.fetch = async (url) => {
+      if (String(url).includes('time_series')) liveCandleCallMade = true;
+      return { ok: true, json: async () => ({ status: 'ok', values: [] }) };
+    };
+    click(document.querySelectorAll('.mode-card')[1]); // watchlist
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'D05.SI';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    const keyInput = document.querySelector('input[type=password]');
+    keyInput.value = 'some-real-key';
+    keyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    assert(!liveCandleCallMade, 'expected a .SI watchlist ticker to never trigger a live time_series call');
+    const card = document.querySelector('.signal-card');
+    assert(card && /DEMO DATA/.test(card.textContent), 'expected the .SI ticker card to be labeled as demo data');
+  });
+
+  console.log('\n--- Backtest mode ---');
+
+  await test_async('Backtest mode: adding tickers shows pills and enables the run button', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]); // backtest is the 3rd card
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    assert(input, 'expected a ticker input for backtest mode');
+    input.value = 'aapl';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    const pills = document.querySelectorAll('.ticker-pill');
+    assert(pills.length === 1 && pills[0].textContent.includes('AAPL'), 'expected an AAPL pill after adding it');
+    const runBtn = document.querySelector('.btn-primary');
+    assert(!runBtn.hasAttribute('disabled'), 'expected the run button to be enabled once a ticker is added');
+  });
+
+  await test_async('Backtest mode: run button stays disabled with zero tickers', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const runBtn = document.querySelector('.btn-primary');
+    assert(runBtn.hasAttribute('disabled'), 'expected the run button to be disabled with no tickers added');
+  });
+
+  await test_async('Backtest mode: period selector offers 90/180/365 day options', async () => {
+    const { document } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const select = document.querySelector('select');
+    const values = [...select.querySelectorAll('option')].map((o) => o.value);
+    assert(values.includes('90') && values.includes('180') && values.includes('365'), `expected [90,180,365], got [${values.join(',')}]`);
+  });
+
+  await test_async('Backtest mode: running on demo data (no key) produces a result card with P&L, trades, and buy-and-hold comparison', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    const card = document.querySelector('.signal-card');
+    assert(card, 'expected a backtest result card');
+    assert(/\$100/.test(card.textContent), 'expected the starting capital to appear on the card');
+    assert(/BEAT B&H|TRAILED B&H/.test(card.textContent), 'expected a buy-and-hold comparison tag');
+    assert(/TRADES/.test(card.textContent), 'expected a trades summary tag');
+  });
+
+  await test_async('Backtest mode: "Show trade log" expands a per-trade breakdown when trades exist', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    // AAPL's demo personality is deterministic per-symbol; whatever it is,
+    // the card should at least render a working toggle without crashing.
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    const toggle = document.querySelector('.sc-toggle');
+    assert(toggle, 'expected a trade-log toggle on the result card');
+    click(toggle);
+    await tick();
+    assert(document.querySelector('.sc-detail.open'), 'expected the trade log detail to open after clicking toggle');
+  });
+
+  await test_async('Backtest mode: an SGX ticker is forced to demo data with a clear explanation, even with a key present', async () => {
+    const { document, window } = await loadApp();
+    let liveCallMade = false;
+    window.fetch = async (url) => {
+      if (String(url).includes('time_series')) liveCallMade = true;
+      return { ok: true, json: async () => ({ status: 'ok', values: [] }) };
+    };
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'D05.SI';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    const keyInput = document.querySelector('input[type=password]');
+    keyInput.value = 'some-real-key';
+    keyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+    await tick();
+    assert(/demo-only market/i.test(document.querySelector('.setup-detail').textContent), 'expected a demo-only-market warning in the backtest setup screen');
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    assert(!liveCallMade, 'expected the SGX ticker to never trigger a live time_series call during backtest');
+    const card = document.querySelector('.signal-card');
+    assert(card && /DEMO DATA/.test(card.textContent), 'expected the result card to be labeled as demo data');
+  });
+
+  await test_async('Backtest mode: multiple tickers each get their own independent result card', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    ['AAPL', 'MSFT', 'TSLA'].forEach((sym) => {
+      input.value = sym;
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 15000 });
+    const cards = document.querySelectorAll('.signal-card');
+    assert(cards.length === 3, `expected 3 independent backtest result cards, got ${cards.length}`);
+  });
+
+  await test_async('Backtest mode: "Change setup" clears backtest results and returns to the setup screen', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    assert(document.querySelector('.signal-card'), 'sanity check: results should be showing first');
+    const changeSetupBtn = [...document.querySelectorAll('.btn-ghost')].find((b) => /change setup/i.test(b.textContent));
+    click(changeSetupBtn);
+    await tick();
+    assert(document.querySelector('.setup-card'), 'expected to return to the setup screen');
+    assert(!document.querySelector('.signal-card'), 'expected backtest result cards to be cleared');
   });
 
   console.log(`\n${passed} passed, ${failed} failed\n`);

@@ -2,6 +2,7 @@
 // DECISION ENGINE — translates OHLCV price history into the trading
 // decision tree's scenario buckets, walks the tree, and produces a verdict.
 // ============================================================================
+(function () {
 
 // ---------- Basic indicator math ----------
 
@@ -360,3 +361,5 @@ function evaluateTicker(symbol, candles, tree) {
 }
 
 window.DecisionEngine = { evaluateTicker, classifyScenario, resolveTrendBranch, deriveVerdict };
+
+})();
