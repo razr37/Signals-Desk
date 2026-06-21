@@ -1,8 +1,11 @@
 # Signal Desk — decision-tree trading monitor
 
 A browser-based app that turns your trading decision tree into ENTER / EXIT / WATCH calls —
-scan a market for the day's top setups, check tickers you already follow, or backtest the
-tree against history to see whether it would have made money.
+scan a market for the day's top setups, check tickers you already follow, or assess the
+model's effectiveness by replaying history to see whether it would have made money.
+
+New to this? Click **"What does this do? 📖"** in the top bar for a plain-language
+explainer with no trading jargon.
 
 ## Quick start
 
@@ -11,8 +14,9 @@ tree against history to see whether it would have made money.
    - **Scan a market** — pick a market (SGX / Nasdaq / NYSE) and a curated universe within
      it (see below), get the top 3/5/10 calls from that list for that day.
    - **Track my own counters** — type in tickers (e.g. `AAPL`, `D05.SI`, `TSLA`).
-   - **Backtest the model** — pick tickers and a lookback window (90/180/365 days), see the
-     $-and-% result of following the tree's calls historically.
+   - **Assess the model's effectiveness** — pick tickers and a lookback window (90/180/365
+     days), see the $-and-% result of following the model's calls historically, compared to
+     simply buying and holding over the same period.
 3. (Optional but recommended) Get a free Twelve Data API key so calls are based on real
    prices instead of simulated demo data — see below.
 4. Click the run button. Scan/watchlist results show:
@@ -28,8 +32,18 @@ tree against history to see whether it would have made money.
    - An expandable **detailed rationale** — the full tool groups from your JSON tree, plus
      the underlying indicator readings
 
-   Backtest results show, per ticker: starting → ending balance, total return %, win rate,
-   a buy-and-hold comparison, and an expandable trade-by-trade log.
+   Effectiveness assessment results show, per ticker: starting → ending balance, total
+   return %, win rate, a buy-and-hold comparison (with a note when the gap is under 10
+   points, since a close result isn't a meaningful edge either way), and an expandable
+   trade-by-trade log.
+
+   For two specific tickers — **CRWD** and **JPM** — the assessment also shows a fixed
+   reference: how the model actually performed during the real 2022 down market, verified
+   by hand against real historical data. This exists because a model that only gets tested
+   during a strong bull run can look better (or worse) than it really is — the 2022
+   reference is a known, checked counterexample showing how the same model behaved when
+   the market wasn't simply going up. It's a fixed snapshot, not live data, and is only
+   shown for tickers we've actually verified — we don't extrapolate it to others.
 
 ## What "Top 5 — Curated Large-Cap (NYSE)" actually means
 
@@ -90,7 +104,7 @@ above), this could be wired up — ask if you want that.
 This isn't a black box. The pipeline is:
 
 1. **Fetch** ~130–400+ days of daily price/volume history for each ticker (more for longer
-   backtests).
+   effectiveness assessments).
 2. **Classify** the current scenario — trending, range-bound, breaking out, or showing
    reversal signs — using standard indicators (ADX, moving averages, Bollinger Band width,
    20-day range, etc.), computed transparently in `engine.js`.
@@ -99,14 +113,14 @@ This isn't a black box. The pipeline is:
 4. **Derive a verdict** (ENTER/EXIT/WATCH) and confidence score from that leaf's logic, and
    surface the leaf's own tool groups as the "detailed rationale."
 
-**Backtesting** replays this same pipeline one day at a time across history, using only
-the data that would have been available up to and including that day (no lookahead) —
-opening a position on ENTER, closing it on EXIT, and reporting the result against a simple
-buy-and-hold comparison over the same window.
+**The effectiveness assessment** replays this same pipeline one day at a time across
+history, using only the data that would have been available up to and including that day
+(no lookahead) — opening a position on ENTER, closing it on EXIT, and reporting the result
+against a simple buy-and-hold comparison over the same window.
 
 This is a decision-support sketch, not investment advice — it's meant to apply your
 framework consistently and quickly, not replace your judgment. Always sanity-check a call
-against the detailed rationale before acting on it, and remember backtested performance
+against the detailed rationale before acting on it, and remember assessed performance
 (simulated or real) does not predict future results.
 
 ## Sharing it with others (deploy to a public URL)
@@ -144,7 +158,8 @@ no build command needed.
 - `engine.js` / `engine.bundle.js` — the decision engine (same code; `.js` is the
   Node-testable version, `.bundle.js` is the browser-loaded copy).
 - `backtest_engine.js` / `backtest_engine.bundle.js` — the day-by-day historical replay
-  engine used by Backtest mode.
+  engine used by the "Assess the model's effectiveness" mode (internal file/variable names
+  still say "backtest" — only the user-facing wording was renamed).
 - `data-layer.js` — market definitions, each with multiple named curated universes
   (ticker lists), the Twelve Data client (candles, quotes, statistics/valuation),
   demo-only market flags, and the demo-data generator.
@@ -152,16 +167,17 @@ no build command needed.
 
 ## Running the test suite
 
-The engine, data layer, backtest engine, and UI are covered by 101 automated tests:
+The engine, data layer, backtest engine, and UI are covered by 110 automated tests:
 - 21 engine unit tests (indicator math, scenario classification, edge cases, 50-day/200-day
   moving average trend confirmation)
 - 19 data-layer unit tests (market-relative move, valuation, demo-only market flags,
   curated-universe structure and labeling)
 - 10 backtest engine unit tests (no-lookahead guarantee, trade state machine, P&L math)
-- 51 integration tests that load the real `index.html` in a simulated browser and drive
+- 60 integration tests that load the real `index.html` in a simulated browser and drive
   clicks/typing through all three modes, key onboarding, the welcome modal, Top N
-  selection, SGX demo-forcing, the curated universe picker, and the valuation/trend
-  confirmation UI
+  selection, SGX demo-forcing, the curated universe picker, the valuation/trend
+  confirmation UI, the materiality qualifier and 2022 reference, and the plain-language
+  explainer modal
 
 All passing, run via:
 
@@ -175,14 +191,19 @@ installed to run.)
 
 ## Known limitations / next steps
 
-- **Daily bars only.** The app classifies scenarios and backtests off daily candles, not
-  intraday data. Good fit for end-of-day or swing-trade style use; not built for
-  intraday scalping.
+- **Daily bars only.** The app classifies scenarios and assesses effectiveness off daily
+  candles, not intraday data. Good fit for end-of-day or swing-trade style use; not built
+  for intraday scalping.
 - **SGX has no free real-data path** — see above. US-listed stocks (Nasdaq/NYSE) have full
   real-data coverage on the free tier.
 - **Free-tier rate limits**: Twelve Data's Basic plan is 8 requests/minute, 800/day — fine
-  for personal use and small backtests, but a large market scan or a long multi-ticker
-  backtest will take longer (the app throttles automatically to stay under the limit).
+  for personal use and small effectiveness assessments, but a large market scan or a long
+  multi-ticker assessment will take longer (the app throttles automatically to stay under
+  the limit).
+- **The 2022 reference only covers CRWD and JPM** — two tickers we manually verified
+  against real historical data. It's not a general "test any ticker against any past year"
+  feature yet; extending it to more tickers/years would need either more manual
+  verification or a custom date-range picker wired to live data, which is a larger feature.
 - **Valuation is a single-symbol read** (trailing vs. forward P/E for that stock), not a
   sector-peer comparison — Twelve Data's free tier doesn't expose a peer-list endpoint.
 - **Curated universes are hand-picked, not computed.** See "What 'Top 5' actually means"

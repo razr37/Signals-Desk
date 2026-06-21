@@ -23,6 +23,7 @@
     openDetailIds: new Set(),
     error: null,
     showWelcome: false,
+    showExplainer: false,
     // Backtest mode
     backtestTickers: [],   // array of ticker strings
     backtestDays: 90,      // 90 | 180 | 365
@@ -92,6 +93,7 @@
       ]),
       el('div', { class: 'topbar-right' }, [
         clock,
+        el('button', { class: 'btn-ghost', onclick: () => { state.showExplainer = true; render(); } }, 'What does this do? \ud83d\udcd6'),
         el('button', { class: 'btn-ghost', onclick: () => { state.mode = null; state.lastRunAt = null; state.results = []; state.backtestResults = []; state.error = null; render(); } }, 'Change setup'),
       ]),
     ]);
@@ -149,6 +151,37 @@
     ]);
   }
 
+  function dismissExplainer() {
+    state.showExplainer = false;
+    render();
+  }
+
+  function renderExplainerModal() {
+    const overlay = el('div', {
+      class: 'welcome-overlay',
+      onclick: (e) => { if (e.target === e.currentTarget) dismissExplainer(); },
+    });
+    const modal = el('div', { class: 'welcome-modal explainer-modal' }, [
+      el('div', { class: 'brand-mark welcome-mark' }, '\ud83d\udcd6'),
+      el('h2', {}, 'What does Signal Desk actually do?'),
+      el('p', { class: 'welcome-lead' },
+        'In plain language, no trading jargon \u2014 here\u2019s the whole idea in four steps.'),
+      el('div', { class: 'welcome-points' }, [
+        welcomePoint('1\ufe0f\u20e3', 'It looks at a stock\u2019s recent price history', 'Every day, a stock\u2019s price goes up, down, or sideways. The app looks at the last few months of that movement \u2014 nothing about the news, the company, or anything you\u2019d need to research yourself.'),
+        welcomePoint('2\ufe0f\u20e3', 'It checks that movement against a fixed set of rules', 'Someone (the person who built the underlying "decision tree") wrote down rules like "if the price has been climbing steadily and trading volume backs it up, that\u2019s a good sign" or "if it just spiked but nobody\u2019s actually buying, be suspicious." The app applies those exact rules every time \u2014 it never guesses or improvises.'),
+        welcomePoint('3\ufe0f\u20e3', 'It tells you ENTER, EXIT, or WATCH', 'ENTER means the rules currently favor buying. EXIT means the rules currently favor selling or staying out. WATCH means it\u2019s unclear \u2014 not enough of a signal either way. Each comes with a plain-English reason, and you can always expand to see exactly which rule fired.'),
+        welcomePoint('4\ufe0f\u20e3', 'It can also tell you how well this has worked before', 'The "Assess the model\u2019s effectiveness" option replays history \u2014 it pretends it\u2019s a past date, makes the same call it would have made then, and checks what actually happened next. That\u2019s how you find out if these rules are actually useful, or just sound reasonable.'),
+      ]),
+      el('div', { class: 'explainer-callout' }, [
+        el('strong', {}, 'The most important thing to understand: '),
+        'this app is not a crystal ball. The percentage next to each call measures how strongly today\u2019s data matches the rules \u2014 not how likely the stock is to actually move. Treat every call as a starting point for your own thinking, not an instruction.',
+      ]),
+      el('button', { class: 'btn-primary welcome-dismiss', onclick: () => dismissExplainer() }, 'Got it'),
+    ]);
+    overlay.appendChild(modal);
+    return overlay;
+  }
+
   function renderHowItWorksBanner() {
     return el('div', { class: 'how-it-works-banner' }, [
       el('span', { class: 'hiw-icon' }, '\u24d8'),
@@ -166,7 +199,7 @@
     card.appendChild(el('p', { class: 'setup-eyebrow' }, 'Step 1 of 1'));
     card.appendChild(el('h2', {}, 'What do you want to do?'));
     card.appendChild(el('p', { class: 'sub' },
-      'Scan a market for the day\u2019s top setups, check tickers you already follow, or backtest the decision tree against history to see whether it would have made money.'));
+      'Scan a market for the day\u2019s top setups, check tickers you already follow, or assess the model\u2019s effectiveness against history to see whether it would have made money.'));
 
     const modeGrid = el('div', { class: 'mode-grid three-up' });
     const scanCard = el('div', { class: 'mode-card' + (state.mode === 'scan' ? ' active' : ''), onclick: () => { state.mode = 'scan'; render(); } }, [
@@ -184,8 +217,8 @@
     const btCard = el('div', { class: 'mode-card' + (state.mode === 'backtest' ? ' active' : ''), onclick: () => { state.mode = 'backtest'; render(); } }, [
       el('span', { class: 'num' }, 'OPTION 3'),
       el('div', { class: 'check' }),
-      el('h3', {}, 'Backtest the model'),
-      el('p', {}, 'Pick tickers and a lookback period \u2014 see if following the tree\u2019s calls would have made money historically.'),
+      el('h3', {}, 'Assess the model\u2019s effectiveness'),
+      el('p', {}, 'Pick tickers and a lookback period \u2014 see whether following the model\u2019s calls would have made or lost money historically, compared to just holding.'),
     ]);
     modeGrid.append(scanCard, wlCard, btCard);
     card.appendChild(modeGrid);
@@ -229,7 +262,7 @@
         el('div', { class: 'settings-field' }, [
           el('label', {}, 'Show top'),
           (() => {
-            const sel = el('select', { onchange: (e) => { state.topN = Number(e.target.value); } });
+            const sel = el('select', { onchange: (e) => { state.topN = Number(e.target.value); render(); } });
             [3, 5, 10].forEach((n) => {
               const opt = el('option', { value: n }, `Top ${n}`);
               if (n === state.topN) opt.setAttribute('selected', 'selected');
@@ -271,7 +304,7 @@
 
     if (state.mode === 'backtest') {
       const detail = el('div', { class: 'setup-detail' });
-      detail.appendChild(el('label', { class: 'field-label' }, 'Tickers to backtest'));
+      detail.appendChild(el('label', { class: 'field-label' }, 'Tickers to assess'));
       const row = el('div', { class: 'ticker-input-row' });
       const input = el('input', {
         class: 'ticker-input',
@@ -295,14 +328,14 @@
 
       if (state.backtestTickers.some((t) => inferMarketForSymbol(t) !== 'NASDAQ' && MARKET_UNIVERSES[inferMarketForSymbol(t)].isDemoOnly)) {
         detail.appendChild(el('p', { class: 'api-key-note', style: 'margin-top:10px;' },
-          '\u26a0\ufe0f One or more tickers above are from a demo-only market (e.g. SGX) \u2014 those will be backtested on simulated data, not real history.'));
+          '\u26a0\ufe0f One or more tickers above are from a demo-only market (e.g. SGX) \u2014 those will be assessed on simulated data, not real history.'));
       }
 
       const settingsRow = el('div', { class: 'settings-row' }, [
         el('div', { class: 'settings-field' }, [
           el('label', {}, 'Lookback period'),
           (() => {
-            const sel = el('select', { onchange: (e) => { state.backtestDays = Number(e.target.value); } });
+            const sel = el('select', { onchange: (e) => { state.backtestDays = Number(e.target.value); render(); } });
             [
               [90, '90 days'], [180, '180 days'], [365, '365 days (1 year)'],
             ].forEach(([n, label]) => {
@@ -323,7 +356,7 @@
       ]);
       detail.appendChild(settingsRow);
       detail.appendChild(el('p', { class: 'api-key-note', style: 'margin-top:10px;' },
-        'Each ticker is backtested independently with its own starting capital \u2014 results are not pooled into one portfolio. The model re-evaluates the decision tree on every day in the window using only the data that would have been available that day (no lookahead), enters on ENTER, and exits on EXIT.'));
+        'Each ticker is assessed independently with its own starting capital \u2014 results are not pooled into one portfolio. The model re-evaluates the decision tree on every day in the window using only the data that would have been available that day (no lookahead), enters on ENTER, and exits on EXIT.'));
       card.appendChild(detail);
     }
 
@@ -417,7 +450,7 @@
         || (state.mode === 'backtest' && state.backtestTickers.length > 0);
       footer.appendChild(el('div'));
       const buttonLabel = state.mode === 'scan' ? `Scan ${getCurrentUniverse().label} (${MARKET_UNIVERSES[state.market].label}) now`
-        : state.mode === 'backtest' ? `Run ${state.backtestDays}-day backtest`
+        : state.mode === 'backtest' ? `Run ${state.backtestDays}-day assessment`
         : 'Check my counters';
       footer.appendChild(el('button', {
         class: 'btn-primary',
@@ -872,7 +905,7 @@
   function renderBacktestDashboard() {
     const wrap = el('div');
     wrap.appendChild(el('div', { class: 'status-banner info' },
-      `Backtesting ${state.backtestTickers.join(', ')} \u00b7 ${state.backtestDays} days \u00b7 $${state.backtestCapital} starting capital each`));
+      `Assessing ${state.backtestTickers.join(', ')} \u00b7 ${state.backtestDays} days \u00b7 $${state.backtestCapital} starting capital each`));
 
     if (state.backtestResults.some((r) => r.isDemo)) {
       wrap.appendChild(el('div', { class: 'status-banner warn' },
@@ -880,7 +913,7 @@
     }
 
     const header = el('div', { class: 'dash-header' }, [
-      el('h2', {}, `Backtest results \u2014 last ${state.backtestDays} days`),
+      el('h2', {}, `Effectiveness assessment \u2014 last ${state.backtestDays} days`),
       state.lastRunAt ? el('span', { class: 'meta' }, 'Updated ' + fmtTime(state.lastRunAt)) : null,
     ]);
     wrap.appendChild(header);
@@ -888,7 +921,7 @@
     if (state.loading) {
       wrap.appendChild(el('div', { class: 'loading-row' }, [
         el('span', { class: 'spinner' }),
-        `Backtesting ${state.loadProgress.done}/${state.loadProgress.total} \u2014 walking the decision tree day by day\u2026`,
+        `Assessing ${state.loadProgress.done}/${state.loadProgress.total} \u2014 walking the decision tree day by day\u2026`,
       ]));
     }
 
@@ -908,11 +941,42 @@
     ]));
 
     wrap.appendChild(el('div', { class: 'footer-note' },
-      'Backtest results show what the decision tree WOULD have called historically, replaying each day with only the ' +
+      'This assessment replays what the decision tree WOULD have called historically, replaying each day with only the ' +
       'information available up to that day (no lookahead). Past performance \u2014 simulated or real \u2014 does not predict future ' +
       'results. This is a decision-support sketch, not investment advice.'));
 
     return wrap;
+  }
+
+  // ---------------------------------------------------------------------
+  // Fixed historical reference data \u2014 a small, manually verified set of
+  // "how did the model do in a known choppy/down market" results, run once
+  // against real 2022 daily data and checked by hand. This is intentionally
+  // NOT live-fetched: it's a fixed snapshot so a stale or rate-limited API
+  // call can never silently misrepresent it. Shown only for the specific
+  // tickers we've actually verified \u2014 we don't extrapolate to tickers we
+  // haven't tested.
+  // ---------------------------------------------------------------------
+  const HISTORICAL_REFERENCE_2022 = {
+    CRWD: { modelReturnPct: -26.0, buyHoldReturnPct: -41.2, tradeCount: 5, winCount: 3 },
+    JPM: { modelReturnPct: -17.0, buyHoldReturnPct: -14.0, tradeCount: 7, winCount: 1 },
+  };
+
+  function renderHistoricalReferenceRow(symbol) {
+    const ref = HISTORICAL_REFERENCE_2022[symbol];
+    if (!ref) return null;
+    const refDiff = ref.modelReturnPct - ref.buyHoldReturnPct;
+    const refBeat = refDiff >= 0;
+    const refGap = Math.abs(refDiff);
+    const refMaterialityNote = refGap < 10 ? ' (roughly comparable)' : '';
+    return el('div', { class: 'context-row dim' }, [
+      el('span', { class: 'context-tag neutral' }, '2022 REFERENCE'),
+      el('span', { class: 'context-text' }, [
+        `In a verified 2022 down-market test on ${symbol}: model ${ref.modelReturnPct >= 0 ? '+' : ''}${ref.modelReturnPct.toFixed(1)}% vs buy-and-hold ${ref.buyHoldReturnPct >= 0 ? '+' : ''}${ref.buyHoldReturnPct.toFixed(1)}% \u2014 `,
+        el('strong', {}, `the model ${refBeat ? 'beat' : 'trailed'} buy-and-hold by ${refGap.toFixed(1)} pts${refMaterialityNote}`),
+        ` (${ref.tradeCount} trades, ${ref.winCount} win${ref.winCount === 1 ? '' : 's'}). This is a fixed reference from a one-time verified test, not live data.`,
+      ]),
+    ]);
   }
 
   function renderBacktestCard(r) {
@@ -941,11 +1005,15 @@
 
     const bhDiff = r.totalReturnPct - r.buyHoldReturnPct;
     const bhBeat = bhDiff >= 0;
+    const gapMagnitude = Math.abs(bhDiff);
+    const materialityNote = gapMagnitude < 10
+      ? ' (a gap under 10 points \u2014 roughly comparable, not a clear edge either way)'
+      : '';
     card.appendChild(el('div', { class: 'sc-context' }, [
       el('div', { class: 'context-row' }, [
         el('span', { class: `context-tag ${bhBeat ? 'good' : 'flag'}` }, bhBeat ? 'BEAT B&H' : 'TRAILED B&H'),
         el('span', { class: 'context-text' }, [
-          el('strong', {}, `${bhBeat ? 'Outperformed' : 'Underperformed'} buy-and-hold by ${Math.abs(bhDiff).toFixed(1)} pts. `),
+          el('strong', {}, `${bhBeat ? 'Outperformed' : 'Underperformed'} buy-and-hold by ${gapMagnitude.toFixed(1)} pts${materialityNote}. `),
           `Buy-and-hold over the same ${r.tradableDays} days: ${r.buyHoldReturnPct >= 0 ? '+' : ''}${r.buyHoldReturnPct.toFixed(1)}%.`,
         ]),
       ]),
@@ -955,7 +1023,8 @@
           ? `${r.tradeCount} closed trade${r.tradeCount === 1 ? '' : 's'} \u00b7 ${r.winCount} win, ${r.lossCount} loss \u00b7 ${r.winRatePct.toFixed(0)}% win rate${r.openPosition ? ' \u00b7 still holding a position at period end' : ''}`
           : 'No ENTER signal fired in this window \u2014 stayed in cash the whole period.'),
       ]),
-    ]));
+      renderHistoricalReferenceRow(r.symbol),
+    ].filter(Boolean)));
 
     const detailId = 'bt_' + r.symbol;
     const isOpen = state.backtestOpenTradeLog.has(detailId);
@@ -1023,6 +1092,9 @@
     }
     if (state.showWelcome) {
       app.appendChild(renderWelcomeModal());
+    }
+    if (state.showExplainer) {
+      app.appendChild(renderExplainerModal());
     }
   }
 

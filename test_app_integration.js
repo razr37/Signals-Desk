@@ -828,6 +828,142 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(/review/i.test(footerText) || /confirm/i.test(footerText), 'expected the footer note to suggest confirmation/review rather than automatic action');
   });
 
+  console.log('\n--- Stale-label regression: dropdowns must re-render immediately ---');
+
+  await test_async('Changing the backtest period dropdown immediately updates the run button label (regression test for a stale "Run 90-day backtest" bug)', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]); // backtest mode
+    await tick();
+    const runBtnBefore = [...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent));
+    assert(/90-day/.test(runBtnBefore.textContent), `expected default button label to mention 90-day, got "${runBtnBefore.textContent}"`);
+    const select = document.querySelector('select');
+    select.value = '365';
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await tick();
+    const runBtnAfter = [...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent));
+    assert(/365-day/.test(runBtnAfter.textContent), `expected button label to update to 365-day immediately after changing the dropdown, got "${runBtnAfter.textContent}"`);
+  });
+
+  await test_async('The period dropdown itself keeps showing the newly selected value after re-render (does not snap back to the old value)', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const select = document.querySelector('select');
+    select.value = '180';
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await tick();
+    const selectAfter = document.querySelector('select');
+    assert(selectAfter.value === '180', `expected the dropdown to still show 180 after re-render, got "${selectAfter.value}"`);
+  });
+
+  console.log('\n--- Effectiveness assessment: materiality qualifier & 2022 reference ---');
+
+  await test_async('CRWD assessment shows the fixed 2022 reference row, clearly labeled as a fixed historical test', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'CRWD';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click([...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent)));
+    await waitForScanToFinish(document);
+    const cardText = document.querySelector('.signal-card').textContent;
+    assert(/2022 REFERENCE/.test(cardText), 'expected a 2022 reference tag on the CRWD card');
+    assert(/not live data/i.test(cardText), 'expected the reference row to clearly disclose it is a fixed, not live, comparison');
+    assert(/-26\.0%/.test(cardText) && /-41\.2%/.test(cardText), 'expected the specific verified 2022 CRWD numbers to appear');
+  });
+
+  await test_async('JPM assessment shows the fixed 2022 reference row with its own (different) verified numbers', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'JPM';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click([...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent)));
+    await waitForScanToFinish(document);
+    const cardText = document.querySelector('.signal-card').textContent;
+    assert(/2022 REFERENCE/.test(cardText), 'expected a 2022 reference tag on the JPM card');
+    assert(/-17\.0%/.test(cardText) && /-14\.0%/.test(cardText), 'expected the specific verified 2022 JPM numbers to appear');
+    assert(/roughly comparable/i.test(cardText), 'expected JPM\'s 3pt gap to be flagged as roughly comparable under the materiality threshold');
+  });
+
+  await test_async('A ticker with no verified 2022 reference (e.g. AAPL) does not show a fabricated reference row', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click([...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent)));
+    await waitForScanToFinish(document);
+    const cardText = document.querySelector('.signal-card').textContent;
+    assert(!/2022 REFERENCE/.test(cardText), 'expected no 2022 reference row for a ticker we have not actually verified');
+  });
+
+  await test_async('A gap of 10+ points is NOT labeled "roughly comparable" \u2014 the materiality threshold only softens small gaps', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'CRWD';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click([...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent)));
+    await waitForScanToFinish(document);
+    const cardText = document.querySelector('.signal-card').textContent;
+    // CRWD's fixed 2022 reference gap is 15.2 pts (> 10), so it must NOT say "roughly comparable" for that row.
+    const referenceSection = cardText.slice(cardText.indexOf('2022 REFERENCE'));
+    assert(!/roughly comparable/i.test(referenceSection), 'expected a 15+ point gap to NOT be softened as "roughly comparable"');
+  });
+
+  console.log('\n--- Plain-language explainer ---');
+
+  await test_async('Topbar shows a "What does this do?" button that opens the explainer modal', async () => {
+    const { document, window } = await loadApp();
+    const explainerBtn = [...document.querySelectorAll('.btn-ghost')].find((b) => /what does this do/i.test(b.textContent));
+    assert(explainerBtn, 'expected a "What does this do?" button in the topbar');
+    click(explainerBtn);
+    await tick();
+    const modal = document.querySelector('.explainer-modal');
+    assert(modal, 'expected the explainer modal to open after clicking the button');
+    assert(/ENTER, EXIT, or WATCH/i.test(modal.textContent), 'expected the explainer to cover the three verdict types in plain language');
+    assert(/not a crystal ball/i.test(modal.textContent), 'expected the explainer to include the key caveat that this is not a probability/prediction tool');
+  });
+
+  await test_async('Explainer modal can be closed via the "Got it" button and via clicking the backdrop', async () => {
+    const { document, window } = await loadApp();
+    const explainerBtn = [...document.querySelectorAll('.btn-ghost')].find((b) => /what does this do/i.test(b.textContent));
+    click(explainerBtn);
+    await tick();
+    assert(document.querySelector('.explainer-modal'), 'sanity check: modal should be open');
+    const dismissBtn = document.querySelector('.explainer-modal .welcome-dismiss');
+    click(dismissBtn);
+    await tick();
+    assert(!document.querySelector('.explainer-modal'), 'expected the explainer modal to close after clicking "Got it"');
+
+    click(explainerBtn);
+    await tick();
+    const overlay = [...document.querySelectorAll('.welcome-overlay')].find((o) => o.querySelector('.explainer-modal'));
+    overlay.dispatchEvent(new window.Event('click', { bubbles: true }));
+    await tick();
+    assert(!document.querySelector('.explainer-modal'), 'expected clicking the backdrop to also close the explainer modal');
+  });
+
+  await test_async('Explainer modal is accessible from the setup screen regardless of which mode is selected', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]); // backtest/assessment mode selected
+    await tick();
+    const explainerBtn = [...document.querySelectorAll('.btn-ghost')].find((b) => /what does this do/i.test(b.textContent));
+    assert(explainerBtn, 'expected the explainer button to remain available even after selecting a mode');
+    click(explainerBtn);
+    await tick();
+    assert(document.querySelector('.explainer-modal'), 'expected the explainer modal to open regardless of selected mode');
+  });
+
   console.log(`\n${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);
 })();
