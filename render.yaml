@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: signal-desk
+    runtime: static
+    buildCommand: "true"
+    staticPublishPath: .
+    previews:
+      generation: manual
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: public, max-age=0, must-revalidate

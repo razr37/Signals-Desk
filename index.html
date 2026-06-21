@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Signal Desk — Decision-Tree Trading Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:        #0B0E11;
+    --panel:     #12161C;
+    --panel-2:   #161B22;
+    --hairline:  #232A33;
+    --hairline-soft: #1A2027;
+    --text:      #E4E8EC;
+    --text-dim:  #8B96A3;
+    --text-faint:#5B6573;
+    --enter:     #3DD68C;
+    --enter-dim: #1F4F3C;
+    --exit:      #FF6B5B;
+    --exit-dim:  #4A2622;
+    --watch:     #E8B649;
+    --watch-dim: #4A3B1E;
+    --accent:    #5B9DF9;
+    --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --sans: 'Inter', -apple-system, system-ui, sans-serif;
+    --radius: 10px;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+  body::before{
+    content:"";
+    position: fixed; inset:0;
+    background:
+      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(91,157,249,0.07), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 10%, rgba(61,214,140,0.05), transparent 60%);
+    pointer-events:none;
+    z-index:0;
+  }
+  #app{ position:relative; z-index:1; max-width:1180px; margin:0 auto; padding:28px 24px 80px; }
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:28px; gap:16px; flex-wrap:wrap;
+  }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand-mark{
+    width:34px; height:34px; border-radius:8px;
+    background: linear-gradient(135deg, var(--enter), var(--accent));
+    display:flex; align-items:center; justify-content:center;
+    font-family: var(--mono); font-weight:700; font-size:15px; color:#06110C;
+    flex-shrink:0;
+  }
+  .brand-text h1{ font-size:16px; font-weight:700; margin:0; letter-spacing:-0.01em; }
+  .brand-text p{ font-size:11.5px; color:var(--text-faint); margin:1px 0 0; font-family:var(--mono); letter-spacing:0.02em; }
+  .topbar-right{ display:flex; align-items:center; gap:10px; }
+  .clock{
+    font-family: var(--mono); font-size:12px; color:var(--text-dim);
+    padding:7px 12px; border:1px solid var(--hairline); border-radius:8px;
+    background: var(--panel);
+  }
+  .clock .dot{ display:inline-block; width:6px; height:6px; border-radius:50%; background: var(--text-faint); margin-right:7px; }
+  .clock.live .dot{ background: var(--enter); box-shadow:0 0 0 0 rgba(61,214,140,0.6); animation: pulse 2s infinite; }
+  @keyframes pulse{
+    0%{ box-shadow:0 0 0 0 rgba(61,214,140,0.5); }
+    70%{ box-shadow:0 0 0 5px rgba(61,214,140,0); }
+    100%{ box-shadow:0 0 0 0 rgba(61,214,140,0); }
+  }
+  .btn-ghost{
+    font-family: var(--sans); font-size:12.5px; font-weight:600; color:var(--text-dim);
+    background: var(--panel); border:1px solid var(--hairline); border-radius:8px;
+    padding:7px 13px; cursor:pointer; transition: all .15s ease;
+  }
+  .btn-ghost:hover{ color:var(--text); border-color:#3A4452; background:var(--panel-2); }
+
+  /* ---------- setup card (mode selection) ---------- */
+  .setup-card{
+    background: var(--panel);
+    border:1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 24px;
+  }
+  .setup-eyebrow{
+    font-family: var(--mono); font-size:11px; letter-spacing:0.08em; text-transform:uppercase;
+    color: var(--accent); margin:0 0 8px;
+  }
+  .setup-card h2{ font-size:21px; margin:0 0 6px; letter-spacing:-0.01em; }
+  .setup-card .sub{ color:var(--text-dim); font-size:13.5px; margin:0 0 22px; line-height:1.5; max-width:560px; }
+
+  .mode-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:6px; }
+  @media (max-width:680px){ .mode-grid{ grid-template-columns:1fr; } }
+  .mode-card{
+    border:1px solid var(--hairline); border-radius:9px; padding:18px;
+    cursor:pointer; transition: all .15s ease; background: var(--panel-2);
+    position:relative;
+  }
+  .mode-card:hover{ border-color:#3A4452; }
+  .mode-card.active{ border-color: var(--accent); background: rgba(91,157,249,0.06); }
+  .mode-card .num{
+    font-family:var(--mono); font-size:11px; color:var(--text-faint); margin-bottom:8px; display:block;
+  }
+  .mode-card h3{ font-size:14.5px; margin:0 0 5px; font-weight:700; }
+  .mode-card p{ font-size:12.5px; color:var(--text-dim); margin:0; line-height:1.5; }
+  .mode-card .check{
+    position:absolute; top:16px; right:16px; width:18px; height:18px; border-radius:50%;
+    border:1.5px solid var(--hairline); display:flex; align-items:center; justify-content:center;
+  }
+  .mode-card.active .check{ border-color: var(--accent); background: var(--accent); }
+  .mode-card.active .check::after{ content:"✓"; font-size:11px; color:#06110C; font-weight:700; }
+
+  .setup-detail{ margin-top:20px; padding-top:20px; border-top:1px solid var(--hairline-soft); }
+  .field-label{ font-size:12px; font-weight:600; color:var(--text-dim); margin-bottom:8px; display:block; }
+  .market-chips{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+  .chip{
+    font-family:var(--mono); font-size:12.5px; padding:8px 14px; border-radius:7px;
+    border:1px solid var(--hairline); background:var(--panel-2); color:var(--text-dim);
+    cursor:pointer; transition: all .15s ease;
+  }
+  .chip:hover{ border-color:#3A4452; color:var(--text); }
+  .chip.active{ border-color:var(--enter); background:var(--enter-dim); color:var(--enter); }
+
+  .ticker-input-row{ display:flex; gap:10px; flex-wrap:wrap; }
+  .ticker-input{
+    flex:1; min-width:220px; font-family:var(--mono); font-size:13.5px;
+    background:var(--bg); border:1px solid var(--hairline); border-radius:8px;
+    padding:10px 13px; color:var(--text); outline:none;
+  }
+  .ticker-input:focus{ border-color:var(--accent); }
+  .ticker-input::placeholder{ color:var(--text-faint); }
+  .btn-add{
+    font-family:var(--sans); font-size:13px; font-weight:700; color:#06110C;
+    background:var(--enter); border:none; border-radius:8px; padding:10px 18px; cursor:pointer;
+  }
+  .btn-add:hover{ filter:brightness(1.08); }
+  .ticker-pills{ display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .ticker-pill{
+    font-family:var(--mono); font-size:12.5px; background:var(--panel-2); border:1px solid var(--hairline);
+    border-radius:20px; padding:6px 8px 6px 13px; display:flex; align-items:center; gap:8px; color:var(--text);
+  }
+  .ticker-pill button{
+    background:none; border:none; color:var(--text-faint); cursor:pointer; font-size:14px; line-height:1;
+    padding:2px 6px; border-radius:50%;
+  }
+  .ticker-pill button:hover{ color:var(--exit); background:var(--exit-dim); }
+
+  .setup-footer{ display:flex; align-items:center; justify-content:space-between; margin-top:22px; gap:12px; flex-wrap:wrap; }
+  .api-key-note{ font-size:11.5px; color:var(--text-faint); max-width:420px; line-height:1.5; }
+
+  .key-onboarding{
+    display:flex; flex-direction:column; gap:14px; background:var(--panel-2);
+    border:1px solid var(--hairline); border-radius:9px; padding:16px;
+  }
+  .key-step{ display:flex; align-items:flex-start; gap:12px; }
+  .key-step-num{
+    flex-shrink:0; width:22px; height:22px; border-radius:50%; background:var(--hairline-soft);
+    color:var(--text-dim); font-family:var(--mono); font-size:11.5px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; margin-top:1px;
+  }
+  .key-step.highlight .key-step-num{ background:var(--accent); color:#06110C; }
+  .key-step-title{ font-size:13px; font-weight:600; color:var(--text); margin:0 0 2px; }
+  .key-step-sub{ font-size:12px; color:var(--text-dim); margin:0; line-height:1.4; }
+  .btn-get-key{
+    font-family:var(--sans); font-size:12.5px; font-weight:700; color:#06110C;
+    background:linear-gradient(135deg, var(--accent), #4a7fd6); border:none; border-radius:7px;
+    padding:9px 15px; text-decoration:none; white-space:nowrap; flex-shrink:0; margin-left:auto;
+    align-self:center; transition:filter .15s ease;
+  }
+  .btn-get-key:hover{ filter:brightness(1.08); }
+  .key-input-row{ display:flex; gap:8px; margin-top:6px; }
+  .key-input-row input{
+    flex:1; font-family:var(--mono); font-size:12.5px; background:var(--bg); border:1px solid var(--hairline);
+    border-radius:7px; padding:8px 11px; color:var(--text); outline:none; min-width:0;
+  }
+  .key-input-row input:focus{ border-color:var(--accent); }
+  .key-verify-row{ padding-left:34px; }
+  .key-verify-status{ font-size:12px; display:inline-flex; align-items:center; gap:6px; }
+  .key-verify-status.ok{ color:var(--enter); }
+  .key-verify-status.fail{ color:var(--exit); }
+  .key-verify-status.checking{ color:var(--text-dim); }
+  .spinner-sm{
+    width:11px; height:11px; border-radius:50%; border:2px solid var(--hairline);
+    border-top-color:var(--accent); animation: spin 0.7s linear infinite; display:inline-block;
+  }
+  .api-key-note a{ color:var(--accent); text-decoration:none; }
+  .btn-primary{
+    font-family:var(--sans); font-size:13.5px; font-weight:700; color:#06110C;
+    background: linear-gradient(135deg, var(--enter), #34c27e);
+    border:none; border-radius:8px; padding:11px 22px; cursor:pointer; white-space:nowrap;
+    transition: filter .15s ease;
+  }
+  .btn-primary:hover{ filter:brightness(1.07); }
+  .btn-primary:disabled{ opacity:0.4; cursor:not-allowed; filter:none; }
+
+  /* ---------- settings drawer ---------- */
+  .settings-row{ display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-top:16px; }
+  .settings-field{ display:flex; flex-direction:column; gap:6px; }
+  .settings-field input, .settings-field select{
+    font-family:var(--mono); font-size:12.5px; background:var(--bg); border:1px solid var(--hairline);
+    border-radius:7px; padding:8px 10px; color:var(--text); outline:none; min-width:200px;
+  }
+  .settings-field select{ font-family:var(--sans); }
+  .settings-field input:focus, .settings-field select:focus{ border-color:var(--accent); }
+  .settings-field label{ font-size:11px; color:var(--text-faint); font-weight:600; }
+
+  /* ---------- results dashboard ---------- */
+  .dash-header{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px; }
+  .dash-header h2{ font-size:18px; margin:0; }
+  .dash-header .meta{ font-family:var(--mono); font-size:12px; color:var(--text-faint); }
+  .dash-actions{ display:flex; gap:8px; }
+
+  .status-banner{
+    display:flex; align-items:center; gap:10px; padding:11px 16px; border-radius:8px;
+    font-size:12.5px; margin-bottom:16px; border:1px solid var(--hairline);
+    background: var(--panel);
+  }
+  .status-banner.info{ border-color:rgba(91,157,249,0.3); color:#A9C7FB; }
+  .status-banner.warn{ border-color:rgba(232,182,73,0.3); color:#F2D08A; }
+  .status-banner.error{ border-color:rgba(255,107,91,0.3); color:#FFB3A8; }
+
+  .card-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:14px; }
+
+  .signal-card{
+    background:var(--panel); border:1px solid var(--hairline); border-radius:var(--radius);
+    padding:18px; display:flex; flex-direction:column; gap:14px;
+  }
+  .signal-card.verdict-ENTER{ border-color:rgba(61,214,140,0.35); }
+  .signal-card.verdict-EXIT{ border-color:rgba(255,107,91,0.35); }
+  .signal-card.verdict-WATCH{ border-color:rgba(232,182,73,0.3); }
+
+  .sc-top{ display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+  .sc-ticker{ font-family:var(--mono); font-size:18px; font-weight:700; letter-spacing:-0.01em; }
+  .sc-price-row{ display:flex; align-items:baseline; gap:8px; margin-top:3px; }
+  .sc-price{ font-family:var(--mono); font-size:13px; color:var(--text-dim); }
+  .sc-chg{ font-family:var(--mono); font-size:12px; font-weight:600; }
+  .sc-chg.pos{ color:var(--enter); }
+  .sc-chg.neg{ color:var(--exit); }
+
+  .verdict-badge{
+    font-family:var(--mono); font-size:12px; font-weight:700; letter-spacing:0.04em;
+    padding:6px 12px; border-radius:6px; white-space:nowrap; flex-shrink:0;
+  }
+  .verdict-badge.ENTER{ background:var(--enter-dim); color:var(--enter); }
+  .verdict-badge.EXIT{ background:var(--exit-dim); color:var(--exit); }
+  .verdict-badge.WATCH{ background:var(--watch-dim); color:var(--watch); }
+
+  .confidence-row{ display:flex; align-items:center; gap:8px; }
+  .confidence-track{ flex:1; height:5px; border-radius:3px; background:var(--hairline-soft); overflow:hidden; }
+  .confidence-fill{ height:100%; border-radius:3px; }
+  .confidence-fill.ENTER{ background:var(--enter); }
+  .confidence-fill.EXIT{ background:var(--exit); }
+  .confidence-fill.WATCH{ background:var(--watch); }
+  .confidence-label{ font-family:var(--mono); font-size:11px; color:var(--text-faint); white-space:nowrap; }
+
+  .sc-path{
+    font-family:var(--mono); font-size:11px; color:var(--text-faint);
+    display:flex; align-items:center; gap:5px; flex-wrap:wrap; line-height:1.6;
+  }
+  .sc-path .seg{ color:var(--accent); }
+  .sc-path .arrow{ color:var(--text-faint); }
+
+  .sc-rationale{ font-size:13px; color:var(--text); line-height:1.55; }
+
+  .sc-context{ display:flex; flex-direction:column; gap:7px; padding:11px 12px; background:var(--bg); border:1px solid var(--hairline-soft); border-radius:8px; }
+  .context-row{ display:flex; align-items:flex-start; gap:8px; font-size:12px; line-height:1.5; }
+  .context-row.dim{ opacity:0.75; }
+  .context-tag{
+    font-family:var(--mono); font-size:9.5px; font-weight:700; letter-spacing:0.03em;
+    padding:2px 6px; border-radius:4px; white-space:nowrap; flex-shrink:0; margin-top:1px;
+  }
+  .context-tag.good{ background:var(--enter-dim); color:var(--enter); }
+  .context-tag.flag{ background:var(--watch-dim); color:var(--watch); }
+  .context-tag.neutral{ background:var(--hairline-soft); color:var(--text-faint); }
+  .context-text{ color:var(--text-dim); }
+  .context-text strong{ color:var(--text); font-weight:600; }
+
+  .sc-toggle{
+    font-family:var(--sans); font-size:11.5px; font-weight:600; color:var(--text-dim);
+    background:none; border:none; cursor:pointer; padding:0; text-align:left;
+    display:flex; align-items:center; gap:5px; width:fit-content;
+  }
+  .sc-toggle:hover{ color:var(--accent); }
+  .sc-toggle .chevron{ transition: transform .15s ease; font-size:9px; }
+  .sc-toggle.open .chevron{ transform: rotate(90deg); }
+
+  .sc-detail{ display:none; flex-direction:column; gap:12px; padding-top:6px; border-top:1px solid var(--hairline-soft); }
+  .sc-detail.open{ display:flex; }
+  .detail-group{ display:flex; flex-direction:column; gap:6px; }
+  .detail-group .glabel{ font-size:11px; font-weight:700; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.04em; }
+  .detail-tool{ font-size:12.5px; line-height:1.5; display:flex; gap:7px; }
+  .detail-tool .tname{ color:var(--text); font-weight:600; flex-shrink:0; }
+  .detail-tool .tcat{
+    font-family:var(--mono); font-size:9.5px; color:var(--text-faint); border:1px solid var(--hairline);
+    border-radius:4px; padding:1px 5px; height:fit-content; white-space:nowrap; margin-top:2px;
+  }
+  .detail-tool.warning .tname{ color:var(--watch); }
+
+  .sc-metrics{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; font-family:var(--mono); font-size:11px; }
+  .metric-box{ background:var(--bg); border:1px solid var(--hairline-soft); border-radius:6px; padding:7px 9px; }
+  .metric-box .mlabel{ color:var(--text-faint); display:block; margin-bottom:2px; font-size:10px; }
+  .metric-box .mval{ color:var(--text); font-weight:600; }
+
+  .empty-state{
+    text-align:center; padding:60px 20px; color:var(--text-faint);
+  }
+  .empty-state .icon{ font-size:28px; margin-bottom:10px; opacity:0.5; }
+  .empty-state p{ font-size:13px; max-width:380px; margin:0 auto; line-height:1.6; }
+
+  .loading-row{ display:flex; align-items:center; gap:10px; color:var(--text-dim); font-size:13px; padding:14px 0; }
+  .spinner{
+    width:14px; height:14px; border-radius:50%; border:2px solid var(--hairline);
+    border-top-color: var(--accent); animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin{ to{ transform: rotate(360deg); } }
+
+  .footer-note{
+    margin-top:36px; padding-top:20px; border-top:1px solid var(--hairline-soft);
+    font-size:11.5px; color:var(--text-faint); line-height:1.6; max-width:680px;
+  }
+
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--hairline); border-radius:4px; }
+  ::-webkit-scrollbar-track{ background:transparent; }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script id="decision-tree-data" type="application/json">
+{
+  "$schema_note": "Decision tree for selecting trading/technical-analysis tools based on market scenario. Walk from root_id, present 'question' + 'options', follow 'next' to traverse. Nodes with 'result' are terminal leaves containing grouped tool recommendations.",
+  "version": "1.0",
+  "root_id": "root",
+  "nodes": {
+
+    "root": {
+      "id": "root",
+      "type": "question",
+      "question": "What's the market situation right now?",
+      "options": [
+        { "label": "Stock is trending", "sublabel": "Clear directional move, up or down", "icon": "trending-up", "next": "trend" },
+        { "label": "Stock is range-bound", "sublabel": "Choppy, no clear direction", "icon": "arrows-horizontal", "next": "range" },
+        { "label": "Watching for a breakout", "sublabel": "Coiling near a key level", "icon": "bolt", "next": "breakout" },
+        { "label": "Suspect a reversal", "sublabel": "Extended move, may be exhausting", "icon": "arrow-back-up", "next": "reversal" },
+        { "label": "Picking entries/exits", "sublabel": "Confirming a specific trade", "icon": "target-arrow", "next": "entry" },
+        { "label": "Screening or researching", "sublabel": "Before any chart even opens", "icon": "search", "next": "research" }
+      ]
+    },
+
+    "trend": {
+      "id": "trend",
+      "type": "question",
+      "question": "Confirm the trend, then decide stay-in vs exit",
+      "options": [
+        { "label": "Is the trend real or fake?", "sublabel": "Confirm strength before riding it", "next": "trend_confirm" },
+        { "label": "Trend confirmed — how do I ride it?", "sublabel": "Entry timing & stop placement", "next": "trend_ride" },
+        { "label": "When do I get out?", "sublabel": "Trend showing fatigue signs", "next": "trend_exit" }
+      ]
+    },
+
+    "trend_confirm": {
+      "id": "trend_confirm",
+      "type": "result",
+      "title": "Confirming a trend is real",
+      "description": "Stack these before trusting the move",
+      "groups": [
+        {
+          "label": "Trend strength",
+          "tools": [
+            { "name": "ADX", "category": "trend", "prompt": "Explain how ADX confirms trend strength and what readings matter" },
+            { "name": "MA crossovers (50/200)", "category": "trend", "prompt": "Explain Moving Average crossovers like Golden Cross and Death Cross" },
+            { "name": "Ichimoku Cloud", "category": "trend", "prompt": "How does the Ichimoku Cloud confirm trend direction?" }
+          ]
+        },
+        {
+          "label": "Volume backing it up",
+          "tools": [
+            { "name": "OBV", "category": "volume", "prompt": "How does On-Balance Volume confirm a trend?" },
+            { "name": "VWAP", "category": "volume", "prompt": "How do I use VWAP to confirm trend direction?" },
+            { "name": "Relative strength vs sector", "category": "fundamental", "prompt": "Explain relative strength vs sector or index for trend confirmation" }
+          ]
+        },
+        {
+          "label": "Red flag if missing",
+          "tools": [
+            { "name": "Volume not expanding = weak trend", "category": "warning", "prompt": "Why does low volume on a trending move signal a weak or fake trend?" }
+          ]
+        }
+      ]
+    },
+
+    "trend_ride": {
+      "id": "trend_ride",
+      "type": "result",
+      "title": "Riding a confirmed trend",
+      "description": "Time entries on pullbacks, not chases",
+      "groups": [
+        {
+          "label": "Entry timing",
+          "tools": [
+            { "name": "Fibonacci retracements", "category": "support_resistance", "prompt": "How do I use Fibonacci retracements to time entries in a trend?" },
+            { "name": "MA as dynamic support", "category": "trend", "prompt": "How do I use moving averages as dynamic support in a trend?" },
+            { "name": "RSI pullback (not overbought/oversold)", "category": "momentum", "prompt": "How do I use RSI pullbacks to enter a trending stock?" }
+          ]
+        },
+        {
+          "label": "Stop / trail management",
+          "tools": [
+            { "name": "ATR-based trailing stop", "category": "volatility", "prompt": "How do I set a trailing stop using ATR?" },
+            { "name": "Parabolic SAR", "category": "trend", "prompt": "How do I use Parabolic SAR for trailing stops?" },
+            { "name": "Supertrend indicator", "category": "trend", "prompt": "How do I use a Supertrend indicator for stop placement?" }
+          ]
+        }
+      ]
+    },
+
+    "trend_exit": {
+      "id": "trend_exit",
+      "type": "result",
+      "title": "Spotting trend exhaustion",
+      "description": "Look for divergence and momentum decay",
+      "groups": [
+        {
+          "label": "Momentum divergence",
+          "tools": [
+            { "name": "RSI divergence", "category": "momentum", "prompt": "How do I spot bearish or bullish divergence using RSI?" },
+            { "name": "MACD divergence", "category": "momentum", "prompt": "How do I use MACD divergence to spot trend exhaustion?" },
+            { "name": "Money Flow Index", "category": "volume", "prompt": "How does the Money Flow Index signal trend exhaustion?" }
+          ]
+        },
+        {
+          "label": "Price action warnings",
+          "tools": [
+            { "name": "Shooting star / Hanging man", "category": "candlestick", "prompt": "What candlestick patterns signal trend exhaustion, like shooting star or hanging man?" },
+            { "name": "Falling ADX", "category": "trend", "prompt": "How does declining ADX signal a weakening trend?" },
+            { "name": "Declining volume on new highs", "category": "volume", "prompt": "How does declining volume on new highs signal trend exhaustion?" }
+          ]
+        }
+      ]
+    },
+
+    "range": {
+      "id": "range",
+      "type": "result",
+      "title": "Trading a range-bound stock",
+      "description": "Trend tools lag here — lean on oscillators and levels",
+      "groups": [
+        {
+          "label": "Define the range",
+          "tools": [
+            { "name": "Support / resistance levels", "category": "support_resistance", "prompt": "How do I identify support and resistance levels for range trading?" },
+            { "name": "Bollinger Bands", "category": "volatility", "prompt": "How do I use Bollinger Bands to trade a range?" },
+            { "name": "Pivot points", "category": "support_resistance", "prompt": "How do I use Pivot Points to define a trading range?" }
+          ]
+        },
+        {
+          "label": "Time entries at edges",
+          "tools": [
+            { "name": "RSI overbought/oversold", "category": "momentum", "prompt": "How do I use RSI overbought and oversold levels to trade range-bound stocks?" },
+            { "name": "Stochastic Oscillator", "category": "momentum", "prompt": "How do I use the Stochastic Oscillator in range-bound markets?" },
+            { "name": "Williams %R", "category": "momentum", "prompt": "How do I use Williams %R for range trading?" }
+          ]
+        },
+        {
+          "label": "Avoid false signals",
+          "tools": [
+            { "name": "Skip MACD / ADX — they lag & whipsaw", "category": "warning", "prompt": "Why do trend-following indicators like moving averages give false signals in range-bound markets?" }
+          ]
+        }
+      ]
+    },
+
+    "breakout": {
+      "id": "breakout",
+      "type": "question",
+      "question": "Anticipating, or confirming a breakout already underway?",
+      "options": [
+        { "label": "Still coiling, watching for it", "sublabel": "Identify the setup", "next": "breakout_watch" },
+        { "label": "It just broke — real or fake?", "sublabel": "Confirm before chasing", "next": "breakout_confirm" }
+      ]
+    },
+
+    "breakout_watch": {
+      "id": "breakout_watch",
+      "type": "result",
+      "title": "Spotting a breakout setup forming",
+      "description": "Compression patterns precede expansion",
+      "groups": [
+        {
+          "label": "Chart patterns",
+          "tools": [
+            { "name": "Triangles", "category": "chart_pattern", "prompt": "What do triangle chart patterns (ascending, descending, symmetrical) tell traders about a coming breakout?" },
+            { "name": "Flags / pennants", "category": "chart_pattern", "prompt": "How do flags and pennants signal a coming breakout?" },
+            { "name": "Cup and handle", "category": "chart_pattern", "prompt": "How does a cup and handle pattern signal a breakout?" },
+            { "name": "Wedges", "category": "chart_pattern", "prompt": "How do wedge patterns signal a coming breakout?" }
+          ]
+        },
+        {
+          "label": "Volatility compression",
+          "tools": [
+            { "name": "Bollinger Band squeeze", "category": "volatility", "prompt": "How does a Bollinger Band squeeze signal an upcoming breakout?" },
+            { "name": "ATR contraction", "category": "volatility", "prompt": "How does ATR contraction signal an upcoming breakout?" },
+            { "name": "Keltner Channels", "category": "volatility", "prompt": "How do Keltner Channels help identify breakout setups?" }
+          ]
+        },
+        {
+          "label": "Early tell",
+          "tools": [
+            { "name": "Unusual options flow", "category": "sentiment", "prompt": "How does unusual options activity signal an upcoming breakout?" },
+            { "name": "Volume profile (low-volume nodes)", "category": "volume", "prompt": "What is a volume profile and how does it show where breakouts may occur?" }
+          ]
+        }
+      ]
+    },
+
+    "breakout_confirm": {
+      "id": "breakout_confirm",
+      "type": "result",
+      "title": "Confirming a breakout is real",
+      "description": "The #1 trap is a breakout with no volume",
+      "groups": [
+        {
+          "label": "Must-have confirmation",
+          "tools": [
+            { "name": "Volume surge vs average", "category": "volume", "prompt": "Why is a volume surge critical to confirm a real breakout vs a fakeout?" },
+            { "name": "Close beyond level (not just a wick)", "category": "support_resistance", "prompt": "How do I use a closing price beyond resistance to confirm a breakout?" }
+          ]
+        },
+        {
+          "label": "Supporting signals",
+          "tools": [
+            { "name": "OBV rising with price", "category": "volume", "prompt": "How does the OBV indicator help confirm a breakout?" },
+            { "name": "Marubozu candle", "category": "candlestick", "prompt": "What candlestick patterns confirm a breakout, like marubozu?" },
+            { "name": "Level 2 / order book", "category": "order_flow", "prompt": "How does order book / Level 2 data help confirm a breakout in real time?" }
+          ]
+        },
+        {
+          "label": "Fakeout warning",
+          "tools": [
+            { "name": "Low volume + quick reversal = bull/bear trap", "category": "warning", "prompt": "What is a bull trap and how does low volume on a breakout signal one?" }
+          ]
+        }
+      ]
+    },
+
+    "reversal": {
+      "id": "reversal",
+      "type": "result",
+      "title": "Checking for a reversal",
+      "description": "Need multiple independent signals to agree",
+      "groups": [
+        {
+          "label": "Candlestick reversal signals",
+          "tools": [
+            { "name": "Doji / Hammer / Engulfing", "category": "candlestick", "prompt": "What do Doji, Hammer, and Engulfing candlestick patterns signal about a reversal?" },
+            { "name": "Morning / Evening Star", "category": "candlestick", "prompt": "How do Morning Star and Evening Star patterns signal a reversal?" }
+          ]
+        },
+        {
+          "label": "Structural patterns",
+          "tools": [
+            { "name": "Head and shoulders", "category": "chart_pattern", "prompt": "How does a Head and Shoulders pattern signal a reversal?" },
+            { "name": "Double top / bottom", "category": "chart_pattern", "prompt": "How does a Double Top or Double Bottom pattern signal a reversal?" }
+          ]
+        },
+        {
+          "label": "Momentum confirmation (critical)",
+          "tools": [
+            { "name": "RSI / MACD divergence", "category": "momentum", "prompt": "How does RSI divergence confirm a price reversal?" },
+            { "name": "Put/Call ratio extreme", "category": "sentiment", "prompt": "How does a spike in the Put/Call ratio signal sentiment extremes ahead of a reversal?" },
+            { "name": "Fear & Greed Index extreme", "category": "sentiment", "prompt": "How does the Fear and Greed Index signal sentiment extremes ahead of a reversal?" }
+          ]
+        },
+        {
+          "label": "Don't act on pattern alone",
+          "tools": [
+            { "name": "Pattern without volume/momentum confirmation = low odds", "category": "warning", "prompt": "Why is it risky to trade a reversal pattern without volume or momentum confirmation?" }
+          ]
+        }
+      ]
+    },
+
+    "entry": {
+      "id": "entry",
+      "type": "result",
+      "title": "Final entry/exit confirmation checklist",
+      "description": "Run through these right before pulling the trigger",
+      "groups": [
+        {
+          "label": "Precise entry trigger",
+          "tools": [
+            { "name": "Candlestick trigger", "category": "candlestick", "prompt": "How do I use a candlestick pattern as a precise trade entry trigger?" },
+            { "name": "VWAP (intraday)", "category": "volume", "prompt": "How do I use VWAP as an intraday entry reference?" },
+            { "name": "Pivot points", "category": "support_resistance", "prompt": "How do I use pivot points to time an entry?" }
+          ]
+        },
+        {
+          "label": "Order flow check",
+          "tools": [
+            { "name": "Time & sales (tape reading)", "category": "order_flow", "prompt": "How do I read Time & Sales tape to confirm an entry?" },
+            { "name": "Footprint chart", "category": "order_flow", "prompt": "How do I use a footprint chart to confirm order flow before entering a trade?" }
+          ]
+        },
+        {
+          "label": "Risk management — non-negotiable",
+          "tools": [
+            { "name": "Stop-loss + ATR-based sizing", "category": "risk", "prompt": "How do I set a stop-loss using ATR and calculate position size with the Kelly Criterion?" },
+            { "name": "Risk/reward ratio calc", "category": "risk", "prompt": "How do I calculate a risk/reward ratio before entering a trade?" }
+          ]
+        }
+      ]
+    },
+
+    "research": {
+      "id": "research",
+      "type": "result",
+      "title": "Screening before a chart's even open",
+      "description": "Fundamental and sentiment filters narrow the universe first",
+      "groups": [
+        {
+          "label": "Fundamental screen",
+          "tools": [
+            { "name": "P/E, P/B, PEG ratios", "category": "fundamental", "prompt": "How do I use P/E, P/B, and PEG ratios to screen stocks?" },
+            { "name": "Earnings calendar / surprise history", "category": "fundamental", "prompt": "How does an earnings calendar and earnings surprise history help with stock screening?" },
+            { "name": "Insider / institutional ownership", "category": "fundamental", "prompt": "How does insider and institutional ownership data help screen stocks?" }
+          ]
+        },
+        {
+          "label": "Sentiment & flow data",
+          "tools": [
+            { "name": "Short interest / days-to-cover", "category": "sentiment", "prompt": "How does short interest and days-to-cover help identify squeeze candidates?" },
+            { "name": "Analyst rating changes", "category": "sentiment", "prompt": "How do analyst rating changes and price target revisions affect a stock screen?" },
+            { "name": "13F filings tracking", "category": "sentiment", "prompt": "How can I track 13F filings to follow institutional positioning?" }
+          ]
+        },
+        {
+          "label": "Quant / systematic",
+          "tools": [
+            { "name": "Backtesting platforms", "category": "quant", "prompt": "How does backtesting help validate a trading strategy before using it live?" },
+            { "name": "Multi-factor stock screeners", "category": "quant", "prompt": "How do stock screeners combine technical and fundamental filters?" }
+          ]
+        }
+      ]
+    }
+
+  },
+
+  "categories": {
+    "trend": "Trend-following indicators",
+    "momentum": "Momentum / oscillators",
+    "volatility": "Volatility tools",
+    "volume": "Volume-based tools",
+    "support_resistance": "Support, resistance & structural levels",
+    "chart_pattern": "Chart patterns",
+    "candlestick": "Candlestick patterns",
+    "order_flow": "Market structure / order flow",
+    "fundamental": "Fundamental & quant screening",
+    "sentiment": "Sentiment & alternative data",
+    "quant": "Algorithmic / quant tools",
+    "risk": "Risk & position management",
+    "warning": "Caution / false-signal flag"
+  }
+}
+
+</script>
+<script src="engine.bundle.js"></script>
+<script src="data-layer.js"></script>
+<script src="app.bundle.js"></script>
+</body>
+</html>
