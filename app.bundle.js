@@ -30,6 +30,7 @@
     backtestCapital: 100,
     backtestResults: [],   // array of runBacktest() results
     backtestOpenTradeLog: new Set(), // symbols with the trade log expanded
+    marketIndices: JSON.parse(localStorage.getItem('sd_market_indices') || '{}'),
   };
 
   // Note: localStorage is used here only for the optional Twelve Data key on the
@@ -97,6 +98,38 @@
         el('button', { class: 'btn-ghost', onclick: () => { state.mode = null; state.lastRunAt = null; state.results = []; state.backtestResults = []; state.error = null; render(); } }, 'Change setup'),
       ]),
     ]);
+  }
+
+  // ---------------------------------------------------------------------
+  // Market index strip — shows latest benchmark quotes across markets
+  // ---------------------------------------------------------------------
+  function renderMarketStrip() {
+    const indices = [
+      { key: 'NASDAQ', label: 'Nasdaq', sym: 'QQQ', currency: '$' },
+      { key: 'NYSE', label: 'NYSE', sym: 'DIA', currency: '$' },
+      { key: 'SGX', label: 'SGX', sym: 'STI', currency: 'S$', href: 'https://signal-desk-sgx.onrender.com' },
+    ];
+    const strip = el('div', { class: 'market-strip' });
+    indices.forEach((idx) => {
+      const d = state.marketIndices[idx.key];
+      const tag = idx.href ? 'a' : 'div';
+      const attrs = { class: 'market-strip-item' };
+      if (idx.href) { attrs.href = idx.href; attrs.target = '_blank'; attrs.rel = 'noopener'; }
+      const children = [
+        el('span', { class: 'ms-label' }, idx.label),
+        el('span', { class: 'ms-sym' }, idx.sym),
+      ];
+      if (d) {
+        children.push(el('span', { class: 'ms-price' }, idx.currency + d.price.toFixed(2)));
+        const sign = d.changePct >= 0 ? '+' : '';
+        children.push(el('span', { class: 'ms-change ' + (d.changePct >= 0 ? 'pos' : 'neg') }, sign + d.changePct.toFixed(2) + '%'));
+      } else {
+        children.push(el('span', { class: 'ms-price' }, '--'));
+      }
+      if (idx.href) children.push(el('span', { class: 'ms-arrow' }, '↗'));
+      strip.appendChild(el(tag, attrs, children));
+    });
+    return strip;
   }
 
   // ---------------------------------------------------------------------
@@ -580,6 +613,30 @@
           : genDemoBenchmarkCandles(benchmark.symbol, 230);
       } catch (err) {
         benchmarkCandlesByMarket[marketKey] = null; // market context simply unavailable for this run
+      }
+    }
+
+    for (const marketKey of marketsInPlay) {
+      const bc = benchmarkCandlesByMarket[marketKey];
+      if (bc && bc.length >= 2) {
+        const last = bc[bc.length - 1].c, prev = bc[bc.length - 2].c;
+        state.marketIndices[marketKey] = { price: last, changePct: prev ? ((last - prev) / prev) * 100 : 0, updatedAt: Date.now() };
+      }
+    }
+    localStorage.setItem('sd_market_indices', JSON.stringify(state.marketIndices));
+
+    if (hasKey) {
+      const otherMarkets = Object.entries(MARKET_UNIVERSES).filter(([k]) => !marketsInPlay.includes(k));
+      for (const [mKey, mkt] of otherMarkets) {
+        TwelveData.getQuote(mkt.benchmark.symbol, state.apiKey)
+          .then((q) => {
+            if (q && q.c > 0) {
+              state.marketIndices[mKey] = { price: q.c, changePct: q.pc ? ((q.c - q.pc) / q.pc) * 100 : 0, updatedAt: Date.now() };
+              localStorage.setItem('sd_market_indices', JSON.stringify(state.marketIndices));
+              render();
+            }
+          })
+          .catch(() => {});
       }
     }
 
@@ -1081,6 +1138,7 @@
   function render() {
     app.innerHTML = '';
     app.appendChild(renderTopbar());
+    app.appendChild(renderMarketStrip());
     const showDashboard = state.mode && (state.loading || state.lastRunAt);
     if (showDashboard && state.mode === 'backtest') {
       app.appendChild(renderBacktestDashboard());

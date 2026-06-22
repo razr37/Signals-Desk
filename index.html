@@ -386,6 +386,25 @@
   ::-webkit-scrollbar-thumb{ background:var(--hairline); border-radius:4px; }
   ::-webkit-scrollbar-track{ background:transparent; }
 
+  /* ---------- market index strip ---------- */
+  .market-strip{
+    display:flex; gap:10px; margin-bottom:20px; flex-wrap:wrap;
+  }
+  .market-strip-item{
+    display:flex; align-items:center; gap:7px; font-family:var(--mono); font-size:11.5px;
+    padding:6px 12px; background:var(--panel); border:1px solid var(--hairline); border-radius:7px;
+    text-decoration:none; color:inherit; transition:border-color .15s ease;
+  }
+  a.market-strip-item:hover{ border-color:#3A4452; }
+  .ms-label{ color:var(--text-faint); font-weight:600; }
+  .ms-sym{ color:var(--text-dim); }
+  .ms-price{ color:var(--text); font-weight:600; }
+  .ms-change{ font-weight:700; font-size:10.5px; }
+  .ms-change.pos{ color:var(--enter); }
+  .ms-change.neg{ color:var(--exit); }
+  .ms-stale{ font-size:9px; color:var(--text-faint); }
+  .ms-arrow{ color:var(--text-faint); font-size:10px; margin-left:2px; }
+
   @media (prefers-reduced-motion: reduce){
     *{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
