@@ -87,7 +87,7 @@ async function loadApp({ mockFetchFail = false } = {}) {
     modeCards[0].dispatchEvent(new (document.defaultView.Event)('click', { bubbles: true }));
     await tick();
     const chips = document.querySelectorAll('.market-chips--market .chip');
-    assert(chips.length === 3, `expected 3 market chips (SGX/Nasdaq/NYSE), got ${chips.length}`);
+    assert(chips.length === 2, `expected 2 market chips (Nasdaq/NYSE), got ${chips.length}`);
     const primaryBtn = document.querySelector('.btn-primary');
     assert(primaryBtn, 'expected a primary scan button to appear');
     assert(!primaryBtn.hasAttribute('disabled'), 'scan button should not be disabled by default for scan mode');
@@ -495,77 +495,16 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(cards.length > 3, `expected materially more than the old top-3/5 cap when Top 10 is selected, got ${cards.length}`);
   });
 
-  console.log('\n--- SGX demo-only forcing ---');
+  console.log('\n--- Singapore market link ---');
 
-  await test_async('SGX market chip shows a DEMO badge in the market picker', async () => {
+  await test_async('Topbar contains a "Singapore market" link pointing to the SGX companion app, opening in a new tab', async () => {
     const { document } = await loadApp();
-    click(document.querySelectorAll('.mode-card')[0]);
-    await tick();
-    const chips = [...document.querySelectorAll('.market-chips--market .chip')];
-    const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
-    assert(sgxChip, 'expected an SGX chip in the market picker');
-    assert(sgxChip.querySelector('.demo-only-badge'), 'expected a DEMO badge on the SGX chip');
-  });
-
-  await test_async('Selecting SGX shows the demo-only explanation note', async () => {
-    const { document } = await loadApp();
-    click(document.querySelectorAll('.mode-card')[0]);
-    await tick();
-    const chips = [...document.querySelectorAll('.market-chips--market .chip')];
-    const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
-    click(sgxChip);
-    await tick();
-    const note = document.querySelector('.api-key-note');
-    assert(note && /no free data source/i.test(note.textContent), 'expected the SGX demo-only explanation to be shown');
-  });
-
-  await test_async('Scanning SGX with a (mocked-working) API key still produces demo-labeled results, not live calls', async () => {
-    const { document, window } = await loadApp();
-    let liveCandleCallMade = false;
-    window.fetch = async (url) => {
-      if (String(url).includes('time_series')) liveCandleCallMade = true;
-      return { ok: true, json: async () => ({ status: 'ok', values: [] }) };
-    };
-    click(document.querySelectorAll('.mode-card')[0]);
-    await tick();
-    const chips = [...document.querySelectorAll('.market-chips--market .chip')];
-    const sgxChip = chips.find((c) => /SGX/i.test(c.textContent));
-    click(sgxChip);
-    await tick();
-    const keyInput = document.querySelector('input[type=password]');
-    keyInput.value = 'some-real-key';
-    keyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-    await tick();
-    click(document.querySelector('.btn-primary'));
-    await waitForScanToFinish(document, { timeoutMs: 10000 });
-    assert(!liveCandleCallMade, 'expected SGX scan to NEVER call the live time_series endpoint, even with a key present');
-    const demoLabels = [...document.querySelectorAll('.signal-card')].filter((c) => /DEMO DATA/.test(c.textContent));
-    assert(demoLabels.length > 0, 'expected SGX result cards to be labeled as demo data even with a key present');
-    assert(demoLabels.some((c) => /no free live source/i.test(c.textContent)), 'expected the demo-only-market explanation to appear on at least one card');
-  });
-
-  await test_async('Watchlist mode: an SGX ticker (.SI suffix) is also forced to demo even with a key present', async () => {
-    const { document, window } = await loadApp();
-    let liveCandleCallMade = false;
-    window.fetch = async (url) => {
-      if (String(url).includes('time_series')) liveCandleCallMade = true;
-      return { ok: true, json: async () => ({ status: 'ok', values: [] }) };
-    };
-    click(document.querySelectorAll('.mode-card')[1]); // watchlist
-    await tick();
-    const input = document.querySelector('.ticker-input');
-    input.value = 'D05.SI';
-    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await tick();
-    const keyInput = document.querySelector('input[type=password]');
-    keyInput.value = 'some-real-key';
-    keyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-    await tick();
-    click(document.querySelector('.btn-primary'));
-    await waitForScanToFinish(document, { timeoutMs: 10000 });
-    assert(!liveCandleCallMade, 'expected a .SI watchlist ticker to never trigger a live time_series call');
-    const card = document.querySelector('.signal-card');
-    assert(card && /DEMO DATA/.test(card.textContent), 'expected the .SI ticker card to be labeled as demo data');
+    const sgxLink = document.querySelector('.topbar-right a[href="https://signal-desk-sgx.onrender.com"]');
+    assert(sgxLink, 'expected a link to the SGX companion app in the topbar');
+    assert(sgxLink.getAttribute('target') === '_blank', 'expected target="_blank" on the SGX link');
+    assert(sgxLink.getAttribute('rel') === 'noopener', 'expected rel="noopener" on the SGX link');
+    assert(/Singapore market/.test(sgxLink.textContent), `expected link text to say "Singapore market", got "${sgxLink.textContent}"`);
+    assert(sgxLink.classList.contains('btn-ghost'), 'expected .btn-ghost class on the SGX link');
   });
 
   console.log('\n--- Backtest mode ---');
@@ -636,31 +575,6 @@ async function loadApp({ mockFetchFail = false } = {}) {
     click(toggle);
     await tick();
     assert(document.querySelector('.sc-detail.open'), 'expected the trade log detail to open after clicking toggle');
-  });
-
-  await test_async('Backtest mode: an SGX ticker is forced to demo data with a clear explanation, even with a key present', async () => {
-    const { document, window } = await loadApp();
-    let liveCallMade = false;
-    window.fetch = async (url) => {
-      if (String(url).includes('time_series')) liveCallMade = true;
-      return { ok: true, json: async () => ({ status: 'ok', values: [] }) };
-    };
-    click(document.querySelectorAll('.mode-card')[2]);
-    await tick();
-    const input = document.querySelector('.ticker-input');
-    input.value = 'D05.SI';
-    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await tick();
-    const keyInput = document.querySelector('input[type=password]');
-    keyInput.value = 'some-real-key';
-    keyInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-    await tick();
-    assert(/demo-only market/i.test(document.querySelector('.setup-detail').textContent), 'expected a demo-only-market warning in the backtest setup screen');
-    click(document.querySelector('.btn-primary'));
-    await waitForScanToFinish(document, { timeoutMs: 10000 });
-    assert(!liveCallMade, 'expected the SGX ticker to never trigger a live time_series call during backtest');
-    const card = document.querySelector('.signal-card');
-    assert(card && /DEMO DATA/.test(card.textContent), 'expected the result card to be labeled as demo data');
   });
 
   await test_async('Backtest mode: multiple tickers each get their own independent result card', async () => {
@@ -738,12 +652,11 @@ async function loadApp({ mockFetchFail = false } = {}) {
     click(document.querySelectorAll('.mode-card')[0]);
     await tick();
     const marketChips = [...document.querySelectorAll('.market-chips--market .chip')];
-    const sgxChip = marketChips.find((c) => /SGX/i.test(c.textContent));
-    click(sgxChip);
+    const nyseChip = marketChips.find((c) => /NYSE/i.test(c.textContent));
+    click(nyseChip);
     await tick();
-    // SGX only has one universe; confirm no crash and a valid chip is active
     const universeChips = [...document.querySelectorAll('.market-chips--universe .chip')];
-    assert(universeChips.length >= 1, 'expected at least one universe option for SGX');
+    assert(universeChips.length >= 1, 'expected at least one universe option for NYSE');
     assert(universeChips.some((c) => c.classList.contains('active')), 'expected one universe chip to be active after switching markets');
   });
 

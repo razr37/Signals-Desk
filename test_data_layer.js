@@ -117,16 +117,14 @@ test('NASDAQ and NYSE are NOT demo-only (real Twelve Data coverage)', () => {
   assert(MARKET_UNIVERSES.NYSE.isDemoOnly === false, 'expected NYSE.isDemoOnly to be false');
 });
 
-test('SGX is marked demo-only with a clear, non-empty reason string', () => {
-  assert(MARKET_UNIVERSES.SGX.isDemoOnly === true, 'expected SGX.isDemoOnly to be true');
-  assert(typeof MARKET_UNIVERSES.SGX.demoOnlyReason === 'string' && MARKET_UNIVERSES.SGX.demoOnlyReason.length > 20,
-    'expected a substantive demoOnlyReason explaining why SGX is demo-only');
+test('SGX market entry has been removed (now handled by the separate SGX companion app)', () => {
+  assert(MARKET_UNIVERSES.SGX === undefined, 'expected SGX to no longer be in MARKET_UNIVERSES');
 });
 
 console.log('\n--- demo candle/benchmark generators still work end-to-end ---');
 
-test('genDemoCandles produces a valid OHLCV series for an SGX ticker (since it is demo-only)', () => {
-  const { candles } = genDemoCandles('D05.SI', 130);
+test('genDemoCandles produces a valid OHLCV series', () => {
+  const { candles } = genDemoCandles('AAPL', 130);
   assert(candles.length === 130, `expected 130 candles, got ${candles.length}`);
   candles.forEach((c) => {
     assert(Number.isFinite(c.o) && Number.isFinite(c.h) && Number.isFinite(c.l) && Number.isFinite(c.c), 'OHLC values should be finite');
@@ -134,8 +132,8 @@ test('genDemoCandles produces a valid OHLCV series for an SGX ticker (since it i
   });
 });
 
-test('genDemoBenchmarkCandles works for the SGX benchmark symbol (ES3.SI)', () => {
-  const candles = genDemoBenchmarkCandles('ES3.SI', 130);
+test('genDemoBenchmarkCandles works for a benchmark symbol', () => {
+  const candles = genDemoBenchmarkCandles('QQQ', 130);
   assert(candles.length === 130, `expected 130 benchmark candles, got ${candles.length}`);
 });
 

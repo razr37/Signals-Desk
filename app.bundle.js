@@ -63,7 +63,6 @@
   // Falls back to NASDAQ's benchmark for plain US-style tickers, since most
   // freeform watchlist entries without a suffix are US-listed.
   function inferMarketForSymbol(symbol) {
-    if (symbol.endsWith('.SI')) return 'SGX';
     return 'NASDAQ';
   }
 
@@ -93,6 +92,7 @@
       ]),
       el('div', { class: 'topbar-right' }, [
         clock,
+        el('a', { class: 'btn-ghost', href: 'https://signal-desk-sgx.onrender.com', target: '_blank', rel: 'noopener' }, 'Singapore market \u2192'),
         el('button', { class: 'btn-ghost', onclick: () => { state.showExplainer = true; render(); } }, 'What does this do? \ud83d\udcd6'),
         el('button', { class: 'btn-ghost', onclick: () => { state.mode = null; state.lastRunAt = null; state.results = []; state.backtestResults = []; state.error = null; render(); } }, 'Change setup'),
       ]),
@@ -206,7 +206,7 @@
       el('span', { class: 'num' }, 'OPTION 1'),
       el('div', { class: 'check' }),
       el('h3', {}, 'Scan a market'),
-      el('p', {}, 'Choose SGX, Nasdaq, or NYSE \u2014 get the day\u2019s top 3/5/10 ENTER/EXIT calls from that universe.'),
+      el('p', {}, 'Choose Nasdaq or NYSE \u2014 get the day\u2019s top 3/5/10 ENTER/EXIT calls from that universe.'),
     ]);
     const wlCard = el('div', { class: 'mode-card' + (state.mode === 'watchlist' ? ' active' : ''), onclick: () => { state.mode = 'watchlist'; render(); } }, [
       el('span', { class: 'num' }, 'OPTION 2'),

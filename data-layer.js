@@ -5,9 +5,8 @@
 // restricted historical candles entirely. Verified via live testing (June
 // 2026) that Twelve Data's free Basic plan provides real daily OHLCV candles
 // AND fundamentals/statistics for US-listed stocks — but is US/forex/crypto
-// only; non-US exchanges (including SGX) return 404 on the free tier. SGX
-// markets are therefore demo-only until a free SGX data source exists or the
-// user upgrades to a paid Twelve Data tier.
+// only. SGX coverage is now handled by the separate Signal Desk SGX companion
+// app (signal-desk-sgx.onrender.com).
 // ============================================================================
 
 // ============================================================================
@@ -17,9 +16,8 @@
 // restricted historical candles entirely. Verified via live testing (June
 // 2026) that Twelve Data's free Basic plan provides real daily OHLCV candles
 // AND fundamentals/statistics for US-listed stocks — but is US/forex/crypto
-// only; non-US exchanges (including SGX) return 404 on the free tier. SGX
-// markets are therefore demo-only until a free SGX data source exists or the
-// user upgrades to a paid Twelve Data tier.
+// only. SGX coverage is now handled by the separate Signal Desk SGX companion
+// app (signal-desk-sgx.onrender.com).
 //
 // Universe honesty note: Twelve Data's free tier has no screener/ranking
 // endpoint (no "top N by market cap" query exists at any price on this
@@ -73,21 +71,6 @@ const MARKET_UNIVERSES = {
       },
     },
   },
-  SGX: {
-    label: 'SGX (Singapore)',
-    exchangeSuffix: '.SI',
-    isDemoOnly: true, // no free historical-data source exists for SGX as of June 2026
-    demoOnlyReason: 'No free data source currently provides historical SGX prices \u2014 every provider we\u2019ve checked (including this app\u2019s data source) gates Singapore Exchange data behind a paid plan. This market always runs on simulated demo data for now.',
-    benchmark: { symbol: 'ES3.SI', label: 'Straits Times Index (ES3.SI)' },
-    universes: {
-      broad: {
-        label: 'Curated Large-Cap',
-        description: 'A hand-picked sample of 16 well-known SGX-listed names \u2014 not a ranking of the full exchange. Always runs on demo data (see note above).',
-        tickers: ['D05.SI','O39.SI','U11.SI','C6L.SI','Z74.SI','C38U.SI','A17U.SI','S68.SI',
-                  'BN4.SI','U96.SI','C09.SI','Y92.SI','G13.SI','F34.SI','S58.SI','V03.SI'],
-      },
-    },
-  },
 };
 
 // ---------------------------------------------------------------------------
@@ -118,7 +101,7 @@ const TwelveData = {
     const url = `${this.base}/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=${outputsize}&order=asc&apikey=${encodeURIComponent(apiKey)}`;
     const data = await this._throttledFetch(url);
     if (!data || !Array.isArray(data.values) || !data.values.length) {
-      throw new Error('No data returned for this symbol \u2014 check the ticker, or this market may need a paid plan.');
+      throw new Error('No data returned for this symbol — check the ticker, or this market may need a paid plan.');
     }
     return data.values.map((v) => ({
       t: Date.parse(v.datetime + 'T00:00:00Z'),
@@ -137,7 +120,7 @@ const TwelveData = {
   },
 
   // Fundamentals/valuation. Confirmed working on the free Basic tier for US
-  // tickers as of June 2026 \u2014 callers should still treat a thrown error as
+  // tickers as of June 2026 — callers should still treat a thrown error as
   // "valuation unavailable," not a fatal failure for the whole ticker, since
   // coverage can vary by symbol or change again.
   async getStatistics(symbol, apiKey) {
@@ -149,10 +132,10 @@ const TwelveData = {
 };
 
 // ---------------------------------------------------------------------------
-// Valuation context \u2014 pulls a stock's own P/E/PB/PEG directly from Twelve
+// Valuation context — pulls a stock's own P/E/PB/PEG directly from Twelve
 // Data's /statistics endpoint. Unlike the old Finnhub-based version, this
 // does NOT compute a sector-peer median (Twelve Data's free tier has no
-// peers-list endpoint) \u2014 instead it compares trailing vs forward P/E for
+// peers-list endpoint) — instead it compares trailing vs forward P/E for
 // the SAME symbol, which needs only the single symbol's own data.
 // ---------------------------------------------------------------------------
 async function getValuationContext(symbol, apiKey) {
@@ -184,7 +167,7 @@ function numOrNull(v) {
 }
 
 // ---------------------------------------------------------------------------
-// Market-relative move \u2014 compares a stock's latest-day % change against its
+// Market-relative move — compares a stock's latest-day % change against its
 // market's benchmark ETF proxy on the same day, so a 10% drop that moved with
 // a market-wide selloff reads very differently from an isolated 10% drop.
 // ---------------------------------------------------------------------------
@@ -212,9 +195,8 @@ function pctChangeLastBar(candles) {
 }
 
 // ---------------------------------------------------------------------------
-// Demo data \u2014 deterministic-per-symbol synthetic OHLCV so the app is fully
-// explorable with zero setup, and the only option for markets marked
-// isDemoOnly (currently SGX). Each symbol gets a stable "personality"
+// Demo data — deterministic-per-symbol synthetic OHLCV so the app is fully
+// explorable with zero setup. Each symbol gets a stable "personality"
 // derived from a hash of its own ticker string.
 // ---------------------------------------------------------------------------
 function hashSeed(str) {
