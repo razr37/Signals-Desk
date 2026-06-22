@@ -786,6 +786,37 @@
     return section;
   }
 
+  function toolCategoryTier(category) {
+    switch (category) {
+      case 'volume':
+        return { tier: 1, tag: 'CHECKED', tagClass: 'good', label: 'Already factored in — see Vol vs 20d avg and the OBV-based read in the rationale above.' };
+      case 'trend':
+        return { tier: 1, tag: 'CHECKED', tagClass: 'good', label: 'Already factored in — see ADX and the 50/200-day trend confirmation above.' };
+      case 'momentum':
+        return { tier: 1, tag: 'CHECKED', tagClass: 'good', label: 'Already factored in — see RSI above.' };
+      case 'volatility':
+        return { tier: 1, tag: 'CHECKED', tagClass: 'good', label: 'Already factored in — see Squeeze ratio and 20d range above.' };
+      case 'support_resistance':
+        return { tier: 2, tag: 'PARTIAL', tagClass: 'neutral', label: 'Partially covered — the model already uses closing price, not wicks, but worth confirming visually on a real chart.' };
+      case 'fundamental':
+        return { tier: 2, tag: 'PARTIAL', tagClass: 'neutral', label: 'Partially covered — see the valuation row above, though it\'s not specific to this signal.' };
+      case 'candlestick':
+        return { tier: 3, tag: 'MANUAL', tagClass: 'flag', label: 'Not checked by this app — needs your own chart review (the app doesn\'t have candlestick pattern detection).' };
+      case 'order_flow':
+        return { tier: 3, tag: 'MANUAL', tagClass: 'flag', label: 'Not checked by this app — needs your own data review (the app doesn\'t have Level 2 order book data).' };
+      case 'chart_pattern':
+        return { tier: 3, tag: 'MANUAL', tagClass: 'flag', label: 'Not checked by this app — needs your own chart review (the app doesn\'t have chart pattern recognition).' };
+      case 'sentiment':
+        return { tier: 3, tag: 'MANUAL', tagClass: 'flag', label: 'Not checked by this app — needs your own research (the app doesn\'t have news or sentiment data).' };
+      case 'quant':
+        return { tier: 3, tag: 'MANUAL', tagClass: 'flag', label: 'Not checked by this app — needs your own analysis (the app doesn\'t have this specific quant signal).' };
+      case 'risk':
+        return { tier: 3, tag: 'MANUAL', tagClass: 'flag', label: 'Not checked by this app — needs your own calculation (the app doesn\'t produce a discrete risk or position-sizing score).' };
+      default:
+        return { tier: 3, tag: 'MANUAL', tagClass: 'flag', label: 'Not checked by this app — needs your own review.' };
+    }
+  }
+
   function renderSignalCard(r) {
     if (r.error) {
       return el('div', { class: 'signal-card' }, [
@@ -857,10 +888,18 @@
         const group = el('div', { class: 'detail-group' });
         group.appendChild(el('span', { class: 'glabel' }, g.label));
         g.tools.forEach((t) => {
-          group.appendChild(el('div', { class: 'detail-tool' + (t.category === 'warning' ? ' warning' : '') }, [
-            el('span', { class: 'tname' }, t.name + (t.category === 'warning' ? ' \u2014 ' : ':')),
-            t.category !== 'warning' ? el('span', {}, ' apply this to verify the call.') : null,
-          ]));
+          if (t.category === 'warning') {
+            group.appendChild(el('div', { class: 'detail-tool warning' }, [
+              el('span', { class: 'tname' }, t.name + ' \u2014 '),
+            ]));
+          } else {
+            const tier = toolCategoryTier(t.category);
+            group.appendChild(el('div', { class: 'detail-tool' }, [
+              el('span', { class: 'tname' }, t.name + ':'),
+              el('span', { class: `context-tag ${tier.tagClass}` }, tier.tag),
+              el('span', { class: 'detail-tier-label' }, ' ' + tier.label),
+            ]));
+          }
         });
         detail.appendChild(group);
       });
@@ -1157,6 +1196,8 @@
       app.appendChild(renderExplainerModal());
     }
   }
+
+  window.toolCategoryTier = toolCategoryTier;
 
   render();
   maybeShowWelcome();

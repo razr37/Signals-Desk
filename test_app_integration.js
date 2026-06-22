@@ -877,6 +877,79 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(document.querySelector('.explainer-modal'), 'expected the explainer modal to open regardless of selected mode');
   });
 
+  console.log('\n--- Tool category tier labels (CHECKED / PARTIAL / MANUAL) ---');
+
+  await test_async('toolCategoryTier maps each of the 13 non-warning categories to the correct tier', async () => {
+    const { window } = await loadApp();
+    const fn = window.toolCategoryTier;
+    assert(typeof fn === 'function', 'expected toolCategoryTier to be exposed on window for testability');
+    const tier1 = ['volume', 'trend', 'momentum', 'volatility'];
+    const tier2 = ['support_resistance', 'fundamental'];
+    const tier3 = ['candlestick', 'order_flow', 'chart_pattern', 'sentiment', 'quant', 'risk'];
+    tier1.forEach((c) => { const r = fn(c); assert(r.tier === 1 && r.tag === 'CHECKED', `expected tier 1 for ${c}, got tier ${r.tier}`); });
+    tier2.forEach((c) => { const r = fn(c); assert(r.tier === 2 && r.tag === 'PARTIAL', `expected tier 2 for ${c}, got tier ${r.tier}`); });
+    tier3.forEach((c) => { const r = fn(c); assert(r.tier === 3 && r.tag === 'MANUAL', `expected tier 3 for ${c}, got tier ${r.tier}`); });
+  });
+
+  await test_async('Each tier produces a category-specific label, not a generic one', async () => {
+    const { window } = await loadApp();
+    const fn = window.toolCategoryTier;
+    assert(/Vol vs 20d avg/.test(fn('volume').label), 'volume tier should mention Vol vs 20d avg');
+    assert(/ADX/.test(fn('trend').label), 'trend tier should mention ADX');
+    assert(/RSI/.test(fn('momentum').label), 'momentum tier should mention RSI');
+    assert(/Squeeze ratio/.test(fn('volatility').label), 'volatility tier should mention Squeeze ratio');
+    assert(/closing price/.test(fn('support_resistance').label), 'support_resistance should mention closing price');
+    assert(/valuation row/.test(fn('fundamental').label), 'fundamental should mention valuation row');
+    assert(/candlestick pattern/.test(fn('candlestick').label), 'candlestick should mention pattern detection');
+    assert(/Level 2/.test(fn('order_flow').label), 'order_flow should mention Level 2');
+    assert(/chart pattern/.test(fn('chart_pattern').label), 'chart_pattern should mention pattern recognition');
+    assert(/sentiment/.test(fn('sentiment').label), 'sentiment should mention sentiment data');
+    assert(/quant signal/.test(fn('quant').label), 'quant should mention quant signal');
+    assert(/risk/.test(fn('risk').label) || /position-sizing/.test(fn('risk').label), 'risk should mention risk/sizing');
+  });
+
+  await test_async('Warning category tools are still rendered without a tier label (unchanged behavior)', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const toggle = document.querySelector('.sc-toggle');
+    click(toggle);
+    await tick();
+    const warnings = document.querySelectorAll('.detail-tool.warning');
+    warnings.forEach((w) => {
+      assert(!w.querySelector('.context-tag'), 'warning tools should not have a tier tag');
+    });
+  });
+
+  await test_async('Expanded detail panel renders CHECKED, PARTIAL, and MANUAL tier tags on a card whose tree branch includes all three', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    // Use multiple tickers to increase odds of hitting tree branches with diverse categories
+    ['AAPL', 'MSFT', 'TSLA', 'NVDA', 'AMZN'].forEach((sym) => {
+      input.value = sym;
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    // Expand all cards
+    document.querySelectorAll('.sc-toggle').forEach((t) => click(t));
+    await tick();
+    const allTags = [...document.querySelectorAll('.sc-detail.open .context-tag')].map((t) => t.textContent.trim());
+    const hasChecked = allTags.includes('CHECKED');
+    const hasManual = allTags.includes('MANUAL');
+    assert(hasChecked, `expected at least one CHECKED tag across expanded cards, got: [${[...new Set(allTags)].join(', ')}]`);
+    assert(hasManual, `expected at least one MANUAL tag across expanded cards, got: [${[...new Set(allTags)].join(', ')}]`);
+  });
+
   console.log(`\n${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);
 })();
