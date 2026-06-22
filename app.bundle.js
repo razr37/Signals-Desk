@@ -543,6 +543,7 @@
     state.loading = true;
     state.error = null;
     state.results = [];
+    state.useDemoData = !state.apiKey;
     render();
 
     const activeUniverse = getCurrentUniverse();
@@ -559,7 +560,6 @@
       : state.watchlist;
 
     const hasKey = !!state.apiKey;
-    state.useDemoData = !hasKey;
     state.loadProgress = { done: 0, total: symbols.length };
 
     // Figure out which market(s) are in play, so we fetch each distinct
