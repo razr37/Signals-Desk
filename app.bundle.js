@@ -803,9 +803,11 @@
 
     const card = el('div', { class: `signal-card verdict-${r.verdict}` });
 
+    const counterName = TICKER_NAMES[r.symbol] || null;
     const top = el('div', { class: 'sc-top' }, [
       el('div', {}, [
         el('div', { class: 'sc-ticker' }, r.symbol),
+        counterName ? el('div', { class: 'sc-name' }, counterName) : null,
         el('div', { class: 'sc-price-row' }, [
           el('span', { class: 'sc-price' }, '$' + r.lastClose.toFixed(2)),
           el('span', { class: `sc-chg ${chgClass}` }, `${chgSign}${chgPct.toFixed(2)}%`),

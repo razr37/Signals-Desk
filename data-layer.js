@@ -30,6 +30,30 @@
 // hand-picked sample.
 // ============================================================================
 
+const TICKER_NAMES = {
+  NVDA: 'NVIDIA', AAPL: 'Apple', GOOGL: 'Alphabet', MSFT: 'Microsoft',
+  AMZN: 'Amazon', AVGO: 'Broadcom', META: 'Meta Platforms', TSLA: 'Tesla',
+  NFLX: 'Netflix', COST: 'Costco', AMD: 'AMD', MU: 'Micron Technology',
+  CSCO: 'Cisco Systems', LRCX: 'Lam Research', AMAT: 'Applied Materials',
+  ADBE: 'Adobe', QCOM: 'Qualcomm', PEP: 'PepsiCo', INTC: 'Intel',
+  TXN: 'Texas Instruments', ASML: 'ASML Holdings', MRVL: 'Marvell Technology',
+  ARM: 'Arm Holdings', PLTR: 'Palantir Technologies', CRWD: 'CrowdStrike',
+  PANW: 'Palo Alto Networks', SNPS: 'Synopsys', CDNS: 'Cadence Design Systems',
+  ON: 'ON Semiconductor',
+  'BRK.B': 'Berkshire Hathaway', JPM: 'JPMorgan Chase', V: 'Visa',
+  WMT: 'Walmart', UNH: 'UnitedHealth Group', JNJ: 'Johnson & Johnson',
+  PG: 'Procter & Gamble', HD: 'Home Depot', MA: 'Mastercard',
+  XOM: 'ExxonMobil', BAC: 'Bank of America', KO: 'Coca-Cola',
+  ORCL: 'Oracle', CVX: 'Chevron', ABBV: 'AbbVie', CRM: 'Salesforce',
+  MRK: 'Merck', GE: 'GE Aerospace', WFC: 'Wells Fargo', DIS: 'Disney',
+  IBM: 'IBM', ANET: 'Arista Networks', DELL: 'Dell Technologies',
+  VRT: 'Vertiv Holdings', ETN: 'Eaton', GEV: 'GE Vernova', VST: 'Vistra',
+  NRG: 'NRG Energy', PWR: 'Quanta Services', JCI: 'Johnson Controls',
+  HON: 'Honeywell', CAT: 'Caterpillar', PH: 'Parker Hannifin',
+  ROK: 'Rockwell Automation', TT: 'Trane Technologies', SYM: 'Symbotic',
+  MTZ: 'MasTec',
+};
+
 const MARKET_UNIVERSES = {
   NASDAQ: {
     label: 'Nasdaq',
@@ -323,6 +347,7 @@ function genDemoBenchmarkCandles(benchmarkSymbol, days = 130) {
 }
 
 if (typeof window !== 'undefined') {
+  window.TICKER_NAMES = TICKER_NAMES;
   window.MARKET_UNIVERSES = MARKET_UNIVERSES;
   window.TwelveData = TwelveData;
   window.genDemoCandles = genDemoCandles;
@@ -334,7 +359,7 @@ if (typeof window !== 'undefined') {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    MARKET_UNIVERSES, TwelveData, genDemoCandles, getValuationContext,
+    TICKER_NAMES, MARKET_UNIVERSES, TwelveData, genDemoCandles, getValuationContext,
     computeMarketRelativeMove, genDemoValuation, genDemoBenchmarkCandles,
   };
 }
