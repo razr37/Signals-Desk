@@ -817,6 +817,82 @@
     }
   }
 
+  const CONFIDENCE_RING_RADIUS = 20;
+  const CONFIDENCE_RING_CIRCUMFERENCE = 2 * Math.PI * CONFIDENCE_RING_RADIUS;
+
+  function renderConfidenceRing(r) {
+    const pct = Math.max(0, Math.min(100, r.confidence));
+    const dashoffset = CONFIDENCE_RING_CIRCUMFERENCE - (pct / 100) * CONFIDENCE_RING_CIRCUMFERENCE;
+    const svgMarkup = `<svg viewBox="0 0 48 48">` +
+      `<circle class="confidence-ring-track" cx="24" cy="24" r="${CONFIDENCE_RING_RADIUS}"></circle>` +
+      `<circle class="confidence-ring-fill ${r.verdict}" cx="24" cy="24" r="${CONFIDENCE_RING_RADIUS}" ` +
+      `stroke-dasharray="${CONFIDENCE_RING_CIRCUMFERENCE}" stroke-dashoffset="${dashoffset}"></circle>` +
+      `</svg>`;
+    const ring = el('div', { class: 'confidence-ring', html: svgMarkup });
+    ring.appendChild(el('span', { class: 'confidence-ring-value' }, `${Math.round(pct)}%`));
+    return ring;
+  }
+
+  // Buckets mirror the exact thresholds the decision engine itself uses to
+  // classify regimes (engine.js: adx 20/25, volRatio 0.85/1.3, squeezeRatio 0.7,
+  // rsi 32/68, maSlopePct 0.3) so the heatmap never invents its own cutoffs.
+  function factorStatus(kind, value) {
+    switch (kind) {
+      case 'adx':
+        if (value == null) return { status: 'neutral', text: 'N/A' };
+        if (value >= 25) return { status: 'bullish', text: 'Strong' };
+        if (value >= 20) return { status: 'watch', text: 'Developing' };
+        return { status: 'neutral', text: 'Weak' };
+      case 'rsi':
+        if (value == null) return { status: 'neutral', text: 'N/A' };
+        if (value > 68) return { status: 'watch', text: 'Overbought' };
+        if (value < 32) return { status: 'watch', text: 'Oversold' };
+        return { status: 'neutral', text: 'Neutral' };
+      case 'volRatio':
+        if (value == null) return { status: 'neutral', text: 'N/A' };
+        if (value > 1.3) return { status: 'bullish', text: 'Elevated' };
+        if (value < 0.85) return { status: 'watch', text: 'Below avg' };
+        return { status: 'neutral', text: 'Normal' };
+      case 'squeezeRatio':
+        if (value == null) return { status: 'neutral', text: 'N/A' };
+        if (value < 0.7) return { status: 'watch', text: 'Compressing' };
+        return { status: 'neutral', text: 'Normal' };
+      case 'maSlopePct':
+        if (value == null) return { status: 'neutral', text: 'N/A' };
+        if (value > 0.3) return { status: 'bullish', text: 'Rising' };
+        if (value < -0.3) return { status: 'bearish', text: 'Falling' };
+        return { status: 'neutral', text: 'Flat' };
+      case 'aboveMa':
+        if (value == null) return { status: 'neutral', text: 'N/A' };
+        return value ? { status: 'bullish', text: 'Above' } : { status: 'bearish', text: 'Below' };
+      default:
+        return { status: 'neutral', text: 'N/A' };
+    }
+  }
+
+  function factorCell(label, kind, value, rawText) {
+    const { status, text } = factorStatus(kind, value);
+    return el('div', { class: `factor-cell tooltip ${status}`, 'data-tip': `${label}: ${rawText}` }, [
+      el('span', { class: 'factor-label' }, label),
+      el('span', { class: 'factor-status' }, text),
+    ]);
+  }
+
+  function renderFactorHeatmap(r) {
+    const m = r.metrics;
+    const maLabel = m.aboveMa200 != null ? 'MA200' : 'MA50';
+    const maValue = m.aboveMa200 != null ? m.aboveMa200 : m.aboveMa50;
+    const maRawText = maValue == null ? 'not enough history yet' : (maValue ? 'above' : 'below');
+    return el('div', { class: 'factor-heatmap' }, [
+      factorCell('ADX', 'adx', m.adx, m.adx.toFixed(1)),
+      factorCell('RSI', 'rsi', m.rsi, m.rsi.toFixed(1)),
+      factorCell('Vol', 'volRatio', m.volRatio, m.volRatio.toFixed(2) + 'x avg'),
+      factorCell('Squeeze', 'squeezeRatio', m.squeezeRatio, m.squeezeRatio.toFixed(2)),
+      factorCell('MA20 slope', 'maSlopePct', m.maSlopePct, (m.maSlopePct >= 0 ? '+' : '') + m.maSlopePct.toFixed(2) + '%'),
+      factorCell(maLabel, 'aboveMa', maValue, maRawText),
+    ]);
+  }
+
   function renderSignalCard(r) {
     if (r.error) {
       return el('div', { class: 'signal-card' }, [
@@ -849,9 +925,7 @@
     card.appendChild(top);
 
     const confRow = el('div', { class: 'confidence-row' }, [
-      el('div', { class: 'confidence-track' }, [
-        el('div', { class: `confidence-fill ${r.verdict}`, style: `width:${r.confidence}%` }),
-      ]),
+      renderConfidenceRing(r),
       el('span', { class: 'confidence-label' }, `${Math.round(r.confidence)}% rule-match`),
     ]);
     card.appendChild(confRow);
@@ -867,6 +941,8 @@
 
     const contextSection = renderContextSection(r);
     if (contextSection) card.appendChild(contextSection);
+
+    card.appendChild(renderFactorHeatmap(r));
 
     const detailId = r.symbol;
     const isOpen = state.openDetailIds.has(detailId);
@@ -1077,6 +1153,55 @@
     ]);
   }
 
+  // Derives both series from r.dailyLog / r.startingCapital exactly as
+  // backtest_engine.js itself computes them — the buy-and-hold basis here
+  // (first tradable day's close) matches the same holdStartPrice used for
+  // r.buyHoldReturnPct, so this never diverges from the number already shown
+  // in the card's BEAT/TRAILED B&H row.
+  function computeEquitySeries(r) {
+    const log = r.dailyLog || [];
+    const labels = log.map((d) => d.date);
+    const strategyEquity = log.map((d) => d.equity);
+    const holdStartPrice = log.length ? log[0].close : null;
+    const buyHoldEquity = log.map((d) => (holdStartPrice ? (d.close / holdStartPrice) * r.startingCapital : null));
+    return { labels, strategyEquity, buyHoldEquity };
+  }
+
+  function renderEquityChart(r) {
+    if (!r.dailyLog || r.dailyLog.length === 0) return null;
+    const { labels, strategyEquity, buyHoldEquity } = computeEquitySeries(r);
+    const wrap = el('div', { class: 'equity-chart-wrap' });
+    const canvas = el('canvas', { class: 'equity-chart' });
+    // Exposed for testability (jsdom has no Chart.js/canvas 2d context), and
+    // as the single source of truth the chart below is drawn from.
+    canvas._equityData = { labels, strategyEquity, buyHoldEquity };
+    wrap.appendChild(canvas);
+    if (typeof window.Chart !== 'undefined') {
+      new window.Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Strategy', data: strategyEquity, borderColor: '#5B9DF9', backgroundColor: 'transparent', borderWidth: 1.5, pointRadius: 0, tension: 0.15 },
+            { label: 'Buy & Hold', data: buyHoldEquity, borderColor: '#5B6573', backgroundColor: 'transparent', borderWidth: 1.5, borderDash: [4, 3], pointRadius: 0, tension: 0.15 },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { display: false },
+            y: { ticks: { color: '#5B6573', font: { size: 10 } }, grid: { color: '#1A2027' } },
+          },
+          plugins: { legend: { labels: { color: '#8B96A3', font: { size: 10 }, boxWidth: 12 } } },
+        },
+      });
+    } else {
+      wrap.appendChild(el('p', { class: 'equity-chart-fallback' }, 'Chart.js did not load (offline?) — equity data is still computed above.'));
+    }
+    return wrap;
+  }
+
   function renderBacktestCard(r) {
     if (r.error) {
       return el('div', { class: 'signal-card' }, [
@@ -1123,6 +1248,9 @@
       ]),
       renderHistoricalReferenceRow(r.symbol),
     ].filter(Boolean)));
+
+    const equityChart = renderEquityChart(r);
+    if (equityChart) card.appendChild(equityChart);
 
     const detailId = 'bt_' + r.symbol;
     const isOpen = state.backtestOpenTradeLog.has(detailId);
@@ -1198,6 +1326,7 @@
   }
 
   window.toolCategoryTier = toolCategoryTier;
+  window.factorStatus = factorStatus;
 
   render();
   maybeShowWelcome();

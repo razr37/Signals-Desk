@@ -950,6 +950,206 @@ async function loadApp({ mockFetchFail = false } = {}) {
     assert(hasManual, `expected at least one MANUAL tag across expanded cards, got: [${[...new Set(allTags)].join(', ')}]`);
   });
 
+  console.log('\n--- SVG confidence ring ---');
+
+  await test_async('Confidence ring renders on a real signal card without crashing, replacing the old progress bar', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const ring = document.querySelector('.confidence-ring');
+    assert(ring, 'expected a .confidence-ring element on the rendered card');
+    assert(ring.querySelector('svg'), 'expected the ring to contain an svg element');
+    assert(!document.querySelector('.confidence-track'), 'expected the old .confidence-track progress bar to be gone');
+    assert(!document.querySelector('.confidence-fill'), 'expected the old .confidence-fill progress bar to be gone');
+  });
+
+  await test_async('Confidence ring dashoffset is computed from the real per-card confidence value, not a fabricated constant', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]); // scan mode, multiple cards with varying confidence
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    const cards = [...document.querySelectorAll('.signal-card')];
+    assert(cards.length > 1, 'expected multiple demo cards to compare confidence rings across');
+    const circumference = 2 * Math.PI * 20;
+    let sawVaryingOffset = false;
+    let prevOffset = null;
+    cards.forEach((card) => {
+      const label = card.querySelector('.confidence-label');
+      if (!label) return; // error cards have no confidence row
+      const pct = parseInt(label.textContent, 10);
+      const fillCircle = card.querySelector('.confidence-ring-fill');
+      assert(fillCircle, `expected a .confidence-ring-fill circle on card for ${card.querySelector('.sc-ticker').textContent}`);
+      const expectedOffset = circumference - (pct / 100) * circumference;
+      const actualOffset = parseFloat(fillCircle.getAttribute('stroke-dashoffset'));
+      assert(Math.abs(actualOffset - expectedOffset) < 0.01,
+        `expected stroke-dashoffset ${expectedOffset} for ${pct}% confidence, got ${actualOffset}`);
+      assert(fillCircle.getAttribute('stroke-dasharray') === String(circumference), 'expected stroke-dasharray to equal the ring circumference');
+      const verdictClass = card.className.match(/verdict-(ENTER|EXIT|WATCH)/)[1];
+      assert(fillCircle.classList.contains(verdictClass), `expected ring fill color class to match card verdict ${verdictClass}`);
+      if (prevOffset !== null && actualOffset !== prevOffset) sawVaryingOffset = true;
+      prevOffset = actualOffset;
+    });
+    assert(sawVaryingOffset, 'expected dashoffset to vary across cards with different real confidence values, not be a fixed/fabricated number');
+  });
+
+  console.log('\n--- Factor heatmap grid ---');
+
+  await test_async('Factor heatmap renders on a real signal card without crashing, with exactly the six engine-computed metrics', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+    const grid = document.querySelector('.factor-heatmap');
+    assert(grid, 'expected a .factor-heatmap element on the rendered card');
+    const cells = [...grid.querySelectorAll('.factor-cell')];
+    assert(cells.length === 6, `expected exactly 6 factor cells, got ${cells.length}`);
+    const labels = cells.map((c) => c.querySelector('.factor-label').textContent);
+    assert(labels.includes('ADX') && labels.includes('RSI') && labels.includes('Vol') && labels.includes('Squeeze'),
+      `expected ADX/RSI/Vol/Squeeze among labels, got: ${labels.join(', ')}`);
+    assert(labels.some((l) => l === 'MA200' || l === 'MA50'), `expected an MA200 or MA50 cell, got: ${labels.join(', ')}`);
+    assert(labels.some((l) => /slope/i.test(l)), `expected an MA20 slope cell, got: ${labels.join(', ')}`);
+  });
+
+  await test_async('Factor heatmap never shows a category the engine does not compute (no sentiment, dark pool, or order flow)', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[0]);
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    const gridText = [...document.querySelectorAll('.factor-heatmap')].map((g) => g.textContent).join(' ');
+    assert(!/sentiment/i.test(gridText), 'heatmap must not include a sentiment metric — the engine does not compute one');
+    assert(!/dark pool/i.test(gridText), 'heatmap must not include dark pool data — the engine does not compute it');
+    assert(!/order flow/i.test(gridText), 'heatmap must not include order flow data — the engine does not compute it');
+    assert(!/62%|38%/.test(gridText), 'heatmap must not include a hardcoded 62%/38% buy-sell order flow split');
+  });
+
+  await test_async('Factor heatmap values and colors are derived from the real per-ticker computed metrics, not fabricated', async () => {
+    const { document, window } = await loadApp();
+    const treeEl = document.getElementById('decision-tree-data');
+    const tree = JSON.parse(treeEl.textContent);
+    // Same demo-candle path the app itself uses for a no-key watchlist check (app.bundle.js: genDemoCandles(symbol, 230)).
+    const symbol = 'AAPL';
+    const candles = window.genDemoCandles(symbol, 230).candles;
+    const expected = window.DecisionEngine.evaluateTicker(symbol, candles, tree);
+
+    click(document.querySelectorAll('.mode-card')[1]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = symbol;
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click(document.querySelector('.btn-primary'));
+    await waitForScanToFinish(document);
+
+    const grid = document.querySelector('.factor-heatmap');
+    const cellByLabel = {};
+    grid.querySelectorAll('.factor-cell').forEach((c) => {
+      cellByLabel[c.querySelector('.factor-label').textContent] = c;
+    });
+
+    const adxCell = cellByLabel['ADX'];
+    assert(adxCell.getAttribute('data-tip') === `ADX: ${expected.metrics.adx.toFixed(1)}`,
+      `expected ADX tooltip to match the real computed value ${expected.metrics.adx.toFixed(1)}, got "${adxCell.getAttribute('data-tip')}"`);
+    const expectedAdxStatus = window.factorStatus('adx', expected.metrics.adx);
+    assert(adxCell.querySelector('.factor-status').textContent === expectedAdxStatus.text,
+      `expected ADX status text "${expectedAdxStatus.text}" for value ${expected.metrics.adx}, got "${adxCell.querySelector('.factor-status').textContent}"`);
+    assert(adxCell.classList.contains(expectedAdxStatus.status), `expected ADX cell to carry color class "${expectedAdxStatus.status}"`);
+
+    const rsiCell = cellByLabel['RSI'];
+    assert(rsiCell.getAttribute('data-tip') === `RSI: ${expected.metrics.rsi.toFixed(1)}`,
+      `expected RSI tooltip to match the real computed value, got "${rsiCell.getAttribute('data-tip')}"`);
+
+    const volCell = cellByLabel['Vol'];
+    assert(volCell.getAttribute('data-tip') === `Vol: ${expected.metrics.volRatio.toFixed(2)}x avg`,
+      `expected Vol tooltip to match the real computed volRatio, got "${volCell.getAttribute('data-tip')}"`);
+
+    const maLabel = expected.metrics.aboveMa200 != null ? 'MA200' : 'MA50';
+    const maValue = expected.metrics.aboveMa200 != null ? expected.metrics.aboveMa200 : expected.metrics.aboveMa50;
+    const maCell = cellByLabel[maLabel];
+    assert(maCell, `expected a ${maLabel} cell matching the real above/below-average read`);
+    const expectedMaStatus = window.factorStatus('aboveMa', maValue);
+    assert(maCell.querySelector('.factor-status').textContent === expectedMaStatus.text,
+      `expected ${maLabel} status "${expectedMaStatus.text}", got "${maCell.querySelector('.factor-status').textContent}"`);
+  });
+
+  console.log('\n--- Equity curve chart (effectiveness assessment) ---');
+
+  await test_async('Equity curve chart renders on a real backtest result card without crashing', async () => {
+    const { document, window } = await loadApp();
+    click(document.querySelectorAll('.mode-card')[2]); // backtest/assessment mode
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = 'AAPL';
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click([...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent)));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+    const wrap = document.querySelector('.equity-chart-wrap');
+    assert(wrap, 'expected an .equity-chart-wrap element on the backtest result card');
+    const canvas = wrap.querySelector('canvas.equity-chart');
+    assert(canvas, 'expected a canvas.equity-chart element inside the wrap');
+    assert(canvas._equityData, 'expected the canvas to carry the computed equity series data');
+    assert(canvas._equityData.strategyEquity.length > 0, 'expected a non-empty Strategy equity series');
+    assert(canvas._equityData.buyHoldEquity.length === canvas._equityData.strategyEquity.length,
+      'expected Strategy and Buy & Hold series to be the same length');
+  });
+
+  await test_async('Equity curve data is computed from the real dailyLog/backtestResults, not fabricated, and matches an independent recomputation', async () => {
+    const { document, window } = await loadApp();
+    const treeEl = document.getElementById('decision-tree-data');
+    const tree = JSON.parse(treeEl.textContent);
+    const symbol = 'AAPL';
+    // Same path app.bundle.js itself uses for a no-key demo assessment run:
+    // fetchDays = ceil(backtestDays * 1.45) + 40 (default backtestDays=90), then window.runBacktest with defaults.
+    const fetchDays = Math.ceil(90 * 1.45) + 40;
+    const candles = window.genDemoCandles(symbol, fetchDays).candles;
+    const expected = window.runBacktest(symbol, candles, tree, 90, 100);
+
+    click(document.querySelectorAll('.mode-card')[2]);
+    await tick();
+    const input = document.querySelector('.ticker-input');
+    input.value = symbol;
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await tick();
+    click([...document.querySelectorAll('.btn-primary')].find((b) => /assessment/i.test(b.textContent)));
+    await waitForScanToFinish(document, { timeoutMs: 10000 });
+
+    const canvas = document.querySelector('canvas.equity-chart');
+    const { labels, strategyEquity, buyHoldEquity } = canvas._equityData;
+
+    assert(labels.length === expected.dailyLog.length, `expected ${expected.dailyLog.length} data points, got ${labels.length}`);
+    expected.dailyLog.forEach((d, i) => {
+      assert(labels[i] === d.date, `expected label[${i}] to be real date ${d.date}, got ${labels[i]}`);
+      assert(strategyEquity[i] === d.equity, `expected Strategy equity[${i}] to equal the real dailyLog equity ${d.equity}, got ${strategyEquity[i]}`);
+    });
+    const holdStartPrice = expected.dailyLog[0].close;
+    expected.dailyLog.forEach((d, i) => {
+      const expectedBh = (d.close / holdStartPrice) * expected.startingCapital;
+      assert(Math.abs(buyHoldEquity[i] - expectedBh) < 1e-9,
+        `expected Buy & Hold equity[${i}] to equal real close-derived value ${expectedBh}, got ${buyHoldEquity[i]}`);
+    });
+    // Guard against a hardcoded/fabricated series: Buy & Hold tracks real demo
+    // close prices, which move every day, so a constant array would indicate
+    // fake placeholder data. (Strategy equity legitimately stays flat here —
+    // this AAPL seed never fires an ENTER signal, i.e. 0 trades — so it is
+    // NOT used as the fabrication guard.)
+    const distinctBuyHold = new Set(buyHoldEquity.map((v) => Math.round(v * 100)));
+    assert(distinctBuyHold.size > 1, 'expected the Buy & Hold equity series to actually vary day to day with real prices, not be a fixed/fabricated constant');
+    assert(expected.tradeCount === 0, 'sanity check: this fixture assumes the AAPL demo seed fires zero trades (flat Strategy line) — if this fails, the demo generator changed and the flat-line assumption above needs revisiting');
+  });
+
   console.log(`\n${passed} passed, ${failed} failed\n`);
   process.exit(failed > 0 ? 1 : 0);
 })();

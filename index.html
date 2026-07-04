@@ -297,13 +297,20 @@
   .verdict-badge.EXIT{ background:var(--exit-dim); color:var(--exit); }
   .verdict-badge.WATCH{ background:var(--watch-dim); color:var(--watch); }
 
-  .confidence-row{ display:flex; align-items:center; gap:8px; }
-  .confidence-track{ flex:1; height:5px; border-radius:3px; background:var(--hairline-soft); overflow:hidden; }
-  .confidence-fill{ height:100%; border-radius:3px; }
-  .confidence-fill.ENTER{ background:var(--enter); }
-  .confidence-fill.EXIT{ background:var(--exit); }
-  .confidence-fill.WATCH{ background:var(--watch); }
+  .confidence-row{ display:flex; align-items:center; gap:10px; }
   .confidence-label{ font-family:var(--mono); font-size:11px; color:var(--text-faint); white-space:nowrap; }
+
+  .confidence-ring{ position:relative; width:48px; height:48px; flex-shrink:0; }
+  .confidence-ring svg{ width:100%; height:100%; transform:rotate(-90deg); }
+  .confidence-ring-track{ fill:none; stroke:var(--hairline-soft); stroke-width:4; }
+  .confidence-ring-fill{ fill:none; stroke-width:4; stroke-linecap:round; transition:stroke-dashoffset .3s ease; }
+  .confidence-ring-fill.ENTER{ stroke:#10b981; }
+  .confidence-ring-fill.EXIT{ stroke:#ef4444; }
+  .confidence-ring-fill.WATCH{ stroke:#f59e0b; }
+  .confidence-ring-value{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-family:var(--mono); font-size:11px; font-weight:700; color:var(--text);
+  }
 
   .sc-path{
     font-family:var(--mono); font-size:11px; color:var(--text-faint);
@@ -351,6 +358,38 @@
   .detail-tool.warning .tname{ color:var(--watch); }
 
   .sc-metrics{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; font-family:var(--mono); font-size:11px; }
+
+  .factor-heatmap{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .factor-cell{
+    border-radius:6px; padding:8px 6px; text-align:center; border:1px solid var(--hairline-soft);
+  }
+  .factor-cell .factor-label{
+    display:block; font-family:var(--mono); font-size:9.5px; color:var(--text-faint);
+    text-transform:uppercase; letter-spacing:0.03em; margin-bottom:3px;
+  }
+  .factor-cell .factor-status{ display:block; font-family:var(--mono); font-size:11px; font-weight:700; }
+  .factor-cell.neutral{ background:var(--hairline-soft); }
+  .factor-cell.neutral .factor-status{ color:var(--text-dim); }
+  .factor-cell.watch{ background:var(--watch-dim); }
+  .factor-cell.watch .factor-status{ color:var(--watch); }
+  .factor-cell.bullish{ background:var(--enter-dim); }
+  .factor-cell.bullish .factor-status{ color:var(--enter); }
+  .factor-cell.bearish{ background:var(--exit-dim); }
+  .factor-cell.bearish .factor-status{ color:var(--exit); }
+
+  /* Generic hover tooltip: any element with class="tooltip" + data-tip="..." */
+  .tooltip{ position:relative; cursor:default; }
+  .tooltip:hover::after{
+    content: attr(data-tip);
+    position:absolute; bottom:calc(100% + 6px); left:50%; transform:translateX(-50%);
+    background:var(--panel-2); color:var(--text); border:1px solid var(--hairline);
+    padding:4px 8px; border-radius:6px; font-family:var(--mono); font-size:10.5px;
+    white-space:nowrap; z-index:10; pointer-events:none;
+  }
+
+  .equity-chart-wrap{ position:relative; height:140px; width:100%; }
+  .equity-chart-wrap canvas{ width:100% !important; height:100% !important; }
+  .equity-chart-fallback{ font-size:11px; color:var(--text-faint); font-family:var(--mono); padding:8px 0; }
 
   .trade-log{ display:flex; flex-direction:column; gap:6px; }
   .trade-row{
@@ -755,6 +794,7 @@
 <script src="engine.bundle.js"></script>
 <script src="backtest_engine.bundle.js"></script>
 <script src="data-layer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="app.bundle.js"></script>
 </body>
 </html>

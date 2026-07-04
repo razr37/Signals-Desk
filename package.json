@@ -1,0 +1,15 @@
+{
+  "name": "signals-desk",
+  "version": "1.0.0",
+  "description": "A browser-based app that turns your trading decision tree into ENTER / EXIT / WATCH calls — scan a market for the day's top setups, check tickers you already follow, or assess the model's effectiveness by replaying history to see whether it would have made money.",
+  "main": "app.bundle.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "jsdom": "^29.1.1"
+  }
+}
